@@ -1206,3 +1206,6 @@ because its reference list cannot be changed after creation. docs/references.md 
   - nine evolutions of the champion (from itself, with eyes in the cellular world, and seeded with MuJoCo-trained
     cores): none beats it beyond the spread between seeds. Champion unchanged.
 - **Not done:** the open robot as the learner and `--anchor` were smoke-tested only; no second open robot was added.
+- **Landed:** sibling PR #74 (squash-merged, its CI green), follow-ups as its issues #75 (make the squat readable),
+  #76 (a command on a skill that is safe to fail), #77 (measure `--anchor`) and #78 (a paired evaluation for the
+  cellular world). Hub record `eyes-trainer-cross-training-p077`. No release: nothing learned improved.

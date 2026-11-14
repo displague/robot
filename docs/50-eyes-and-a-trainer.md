@@ -228,3 +228,6 @@ in proportion to what is learned).
 3. A paired, lower-noise evaluation for the cellular world (the same worlds and seeds for every checkpoint) before
    any more evolution is judged.
 4. Eyes and ears in the sibling's tendon gate (its #70), so the mirror policy can be run on the full model.
+
+The sibling carries 1 to 3 as its issues #75, #76 and #78, and the anchor's measurement as #77 (its PR #74 landed
+the code).
