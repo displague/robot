@@ -1186,3 +1186,23 @@ because its reference list cannot be changed after creation. docs/references.md 
 - Planned only: docs/42's proposal 2 (two head cameras, 60 mm baseline, depth first) and round 2 of docs/43.
   The first step there is still open: measure what a depth render costs per step.
 - The sibling's `sim/embodiments.py` lists "vision" as a sensor name on its abstract bodies; nothing renders it.
+
+## P-077 (2026-11-14) Vision across both projects; the trainer's motion as guidance; cross-training with the sibling
+
+> implement vision across both projects, varying scales and wavelengths, with multiple overlaid (as in humans) or separated (third eye operating on different property). have the trainer motion guidance along with the voiced instructions. cross train across both projects, revisit the lighter embodiments for improvement on the champion which is also vetted and evolved on the robot humanoid and other open robots, we should also have the model train in mujoco to improve evolutions, expecting that to transfer back to our lighter sim which we should be enhancing. we also vet robot on the sibling project with  supervision through our hand written code, peer support robots, mujoco environment, and perhaps another new element -- through proven open robots acting as the instructor or the robot to give guidance and support to.
+
+- **Here** (docs/50, D-079, D-080): three eyes on the head of both models (a pair 60 mm apart, a range eye);
+  `tools/eyes.py` renders their view, measures what rendering costs (about a hundred stand-in ticks a frame, so
+  training uses a computed retina), and records the hand-written get-up as `sim/getup_demo.json`. The gate reports
+  nothing moved.
+- **Sibling** (its issue #73): `rl/vision.py` (a coarse periphery with a colour fovea overlaid in each of two eyes,
+  and a range eye apart), `rl/coach.Figure` (a trainer to watch: the hand-written get-up, a peer body, or the open
+  RPO robot), a mirror task, eyes in its cellular world, `scripts/cross_train.py`, `--anchor`, `--finetune`.
+- **Measured, all negative or within noise:**
+  - waiting for a shown or spoken command before getting up: not learned in four designs, though three real faults
+    in the task were fixed (the clock, a sight that was new on the day the wait began, and early rising paying best);
+  - following a trainer's squat by sight: not learned (two seeds); the squat is barely readable on this retina;
+  - two eyes on the plain get-up: 45% unaided against 52% without (one seed);
+  - nine evolutions of the champion (from itself, with eyes in the cellular world, and seeded with MuJoCo-trained
+    cores): none beats it beyond the spread between seeds. Champion unchanged.
+- **Not done:** the open robot as the learner and `--anchor` were smoke-tested only; no second open robot was added.

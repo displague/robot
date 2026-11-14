@@ -120,6 +120,9 @@
       <geom type="capsule" size="0.0800" fromto="0.0000 0.0000 0.0675 0.0000 0.0000 0.0825" mass="0.800" rgba="0.55 0.58 0.62 1"/>
             <site name="ear.L" pos="0.0750 0.0000 0.0900" size="0.012" rgba="0.2 0.5 0.9 1"/>
             <site name="ear.R" pos="-0.0750 0.0000 0.0900" size="0.012" rgba="0.2 0.5 0.9 1"/>
+            <camera name="eye.L" pos="0.0300 -0.0700 0.1000" xyaxes="-1 0 0 0 0 1" fovy="90"/>
+            <camera name="eye.R" pos="-0.0300 -0.0700 0.1000" xyaxes="-1 0 0 0 0 1" fovy="90"/>
+            <camera name="eye.C" pos="0.0000 -0.0700 0.1400" xyaxes="-1 0 0 0 0 1" fovy="90"/>
           </body>
         </body>
         <body name="clavicle.L" pos="0.0200 0.0000 0.4000">

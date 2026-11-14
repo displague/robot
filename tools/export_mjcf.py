@@ -153,6 +153,11 @@ use_motor_case(MOTOR_SET)   # at import too: export_standin and wmax_options cal
 HIP_ROLL_60 = True   # hip roll on the 60 mm pulley with tackle 3 (D-028, docs/15); False restores the 50 mm, tackle 2 of docs/14
 EARS = {"L": (0.075, 0.0, 0.09), "R": (-0.075, 0.0, 0.09)}   # m in the head's frame: two microphones 0.15 m apart
                                                               # (docs/42, docs/49); forward is -y, +x the robot's left
+# Eyes (docs/50): cameras fixed in the head. L and R are a pair 60 mm apart (docs/42's baseline) that see the same
+# light; C, above them, is a third eye for a different property (range, as a time-of-flight sensor gives). The
+# skeleton's eye pan and tilt joints are not built, so the gaze moves with the neck.
+EYES = {"L": (0.03, -0.07, 0.10), "R": (-0.03, -0.07, 0.10), "C": (0.0, -0.07, 0.14)}
+EYE_FOVY = 90.0      # degrees, vertical; the renders are square
 TACKLE_OVERRIDE = {}  # "joint.axis" -> strands at the joint, over JOINTS (e.g. {"ankle.pitch": 6}; docs/27)
 CHAIR_GEOMS = {"chair_seat": (0.23, 0.20, 0.30), "chair_arm.L": (0.03, 0.17, 0.10),   # half sizes, m; placed by
                "chair_arm.R": (0.03, 0.17, 0.10), "chair_back": (0.23, 0.02, 0.25)}     # sim_tendon.Rig.set_chair
@@ -341,6 +346,9 @@ def mjcf(links, data):
             for side, e in EARS.items():
                 out.append('%s  <site name="ear.%s" pos="%.4f %.4f %.4f" size="0.012" rgba="0.2 0.5 0.9 1"/>\n'
                            % ((pad, side) + e))
+            for side, e in EYES.items():    # looking along -y (forward), image up +z, image right the robot's right
+                out.append('%s  <camera name="eye.%s" pos="%.4f %.4f %.4f" xyaxes="-1 0 0 0 0 1" fovy="%.0f"/>\n'
+                           % ((pad, side) + e + (EYE_FOVY,)))
         if (ITEMS or HELPER) and l["name"] in GRIP_HANDS:
             g = sub(l["tail"], l["head"])
             out.append('%s  <site name="grip.%s" pos="%.4f %.4f %.4f" size="0.008"/>\n' % ((pad, l["name"]) + tuple(g)))

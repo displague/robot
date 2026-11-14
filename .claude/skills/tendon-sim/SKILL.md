@@ -418,6 +418,22 @@ before every commit that touches `sim_tendon.py`, an exporter, `cad/skeleton.jso
   `skills/grounded-rl/SKILL.md` has the rules.
 - If `EARS` moves, re-export the stand-in; policies trained with the voice depend on the ear spacing.
 
+## Eyes, and a trainer to watch (docs/50, D-079)
+
+- Both models have three cameras on the head (`export_mjcf.EYES`): `eye.L` and `eye.R`, 60 mm apart, and `eye.C`
+  above them, read as range. In the head's frame forward is -y, left +x, up +z. The stand-in also has `eye.L_pos`,
+  `eye.R_pos`, `eye.C_pos` and `head_quat` sensors and an `eyes` spec key. The eyes are fixed in the head: the
+  skeleton's eye pan and tilt are not built, so the gaze moves with the neck.
+- `python tools/eyes.py --duo` writes `docs/img/eyes.png` (robot B's view of robot A; the second robot's cameras
+  are `b.eye.*`). `--cost` times a rendered frame against a physics step. `--demo` runs the committed get-up and
+  writes `sim/getup_demo.json`, every link's position ten times a second.
+- Rendering is too slow to train on here (about 3 ms a frame at any size up to 128 px, against 0.09 ms for a
+  stand-in control tick). The sibling's `rl/vision.py` computes receptor responses from geometry on the GPU instead
+  (`--eyes pair|third|three`), and its `rl/coach.Figure` shows a trainer's body to them (`--trainer demo|tendon32|rpo23`).
+  `rl.getup_eval <policy> [--hide] [--shut] [--light 0.02,0.02]` are the controls: the trainer gone, eyes closed, near dark.
+- Re-run `--demo` when `sim/getup_params.json` or the get-up changes; the sibling's trainer replays that file.
+- If `EYES` moves, re-export both models; policies trained with eyes depend on the baseline.
+
 ## Two robots in one model (docs/48, D-075, D-076)
 
 - `duo.Duo()` builds the pair: robot A as before (no prefix, so `getup.py` and `helper.py` run on it unchanged) and

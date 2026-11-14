@@ -1002,3 +1002,29 @@ Alternative: keep comparing printed tables by eye (what P-073 did); a pytest sui
 while one command covers it).
 Reverses if: the gauntlet grows past what one command can run in a few minutes; then it moves to CI on a runner
 with MuJoCo.
+
+## D-079 (2026-11-14) Three eyes fixed in the head; training sees through a computed retina, not rendered images
+
+Why: P-077, docs/50. The head gets a pair of cameras 60 mm apart (docs/42's baseline) and a third above them read
+as range (`export_mjcf.EYES`, both models; position and head-orientation sensors on the stand-in). Rendering one
+robot's three eyes costs 8 to 10 ms at any size up to 128 px, about a hundred stand-in control ticks, and the
+sibling trains 2,048 robots at once. So its `rl/vision.py` computes receptor responses from the scene's geometry on
+the GPU (7 ms for all of them): in each eye of the pair a wide coarse periphery with a narrow colour fovea overlaid,
+and the range eye apart. The same choice as D-077 made for hearing.
+
+Alternative: a batch renderer (Madrona, MuJoCo Warp) for real images; eyes that move in the head (the skeleton
+names pan and tilt joints, not built).
+Reverses if: a task needs texture or shape the computed scene does not have; then a batch renderer is the next
+step, and `tools/eyes.py --cost` is the measure to beat.
+
+## D-080 (2026-11-14) The hand-written get-up is the trainer's demonstration: sim/getup_demo.json
+
+Why: P-077 asked for supervision from the hand-written code. `tools/eyes.py --demo` runs the committed get-up
+(sim/getup_params.json, firm, the helper under the arms) and records every skeleton link's position ten times a
+second. The sibling's trainer figure replays it in front of a learning policy's eyes. The file is generated, like
+the models: re-run `--demo` when the get-up or its parameters change.
+
+Alternative: joint angles replayed by forward kinematics (the sibling does this for the bodies that have no scripted
+get-up: its `tendon32` and `rpo23` trainers).
+Reverses if: the trainer needs to show more than a rise (a walk, a reach); then demonstrations become a folder with
+one file per skill.
