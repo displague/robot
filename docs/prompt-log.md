@@ -1209,3 +1209,15 @@ because its reference list cannot be changed after creation. docs/references.md 
 - **Landed:** sibling PR #74 (squash-merged, its CI green), follow-ups as its issues #75 (make the squat readable),
   #76 (a command on a skill that is safe to fail), #77 (measure `--anchor`) and #78 (a paired evaluation for the
   cellular world). Hub record `eyes-trainer-cross-training-p077`. No release: nothing learned improved.
+
+## P-078 (2026-11-14) Keeping the sibling evolutionary?
+
+> ok, keeping the sibling evolutionary, right?
+
+- **Yes.** The sibling's champion line is still made by coevolution in its cellular world; nothing in P-077 changed
+  that path. The world's eyes are off by default, and `scripts/cross_train.py evolve` is the same coevolution from
+  chosen seeds.
+- The grounded work in its `rl/` (PPO on the stand-in) is a second track beside it. It feeds evolution only as seed
+  cores, and those did not help yet (docs/50).
+- Caveat recorded: every policy trained on this robot in P-074 to P-077 is a plain MLP under PPO, not an evolved
+  core (D-052).
