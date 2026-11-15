@@ -1028,3 +1028,18 @@ Alternative: joint angles replayed by forward kinematics (the sibling does this 
 get-up: its `tendon32` and `rpo23` trainers).
 Reverses if: the trainer needs to show more than a rise (a walk, a reach); then demonstrations become a folder with
 one file per skill.
+
+## D-081 (2026-11-14) The sibling's champion learns this robot through roots on a frozen trunk; the robot judges it on the tendon gate
+
+Why: P-079, docs/51. A champion put on this robot by widening its inputs lost its own world as it learned the body.
+With inputs and outputs of the robot's own beside the champion's ("roots"), any movement of the shared trunk still
+cost the champion's world (0.3% of weight change: seven standard errors) and did not help on the gate. So the trunk
+is frozen while the robot is learned, and this robot's part in the sibling's evolution is selection among evolved
+trunks: roots cloned from the hand-written controller, then PPO, then the tendon gate. `model-core-champion-v10`
+was promoted on that (12 of 30 named scenes and 93 of 100 pushes over five seeds, against v09's 8 and 74), with the
+rule written before the results.
+
+Alternative: let the trunk learn the body under an anchor (measured: worse for the world, no better here); a plain
+network (still the baseline for this robot's own skills, D-052).
+Reverses if: body fitness inside each generation produces a trunk that a free or anchored trunk cannot match; or a
+second body shows the frozen trunk does not carry over.

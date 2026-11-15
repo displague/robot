@@ -434,6 +434,18 @@ before every commit that touches `sim_tendon.py`, an exporter, `cad/skeleton.jso
 - Re-run `--demo` when `sim/getup_params.json` or the get-up changes; the sibling's trainer replays that file.
 - If `EYES` moves, re-export both models; policies trained with eyes depend on the baseline.
 
+## The sibling's champion on this robot (docs/51, D-081)
+
+- `model-core-champion-v10` (sibling release v0.6.0) carries this robot's roots. To run it on the tendon model, from
+  the sibling: `python -m ai_embedded_dynamic_diversity.rl.cut_back embody artifacts/model-core-champion-v10.pt
+  tendon32 v10-tendon32.pt`, then `python -m ai_embedded_dynamic_diversity.rl.tendon_eval v10-tendon32.pt` (about
+  2 minutes; six named scenes and 20 random pushes). `tools/record_policy.py` records it as any sibling policy.
+- A champion learns this robot with `--roots --freeze-trunk` (the stand recipe: `--teacher
+  sim/out/teacher/teacher.npz --iterations 150 --wind-mean 0,9 --wind-gust 0,2`). Do not let the trunk move.
+- A stand run holds about 10 GB of memory: two at a time, never three.
+- If the stand-in's joints, the teacher's observation or the gate change, v10's roots are stale: retrain them and
+  re-pack (`cut_back pack`).
+
 ## Two robots in one model (docs/48, D-075, D-076)
 
 - `duo.Duo()` builds the pair: robot A as before (no prefix, so `getup.py` and `helper.py` run on it unchanged) and

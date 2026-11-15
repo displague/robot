@@ -1221,3 +1221,18 @@ because its reference list cannot be changed after creation. docs/references.md 
   cores, and those did not help yet (docs/50).
 - Caveat recorded: every policy trained on this robot in P-074 to P-077 is a plain MLP under PPO, not an evolved
   core (D-052).
+
+## P-079 (2026-11-14) Continue the sibling's evolution through reinforcement learning and supervised training; push for a new champion, humanoid ready
+
+> well, let's continue with its evolution through reinforcement learning, supervisor training, and all the things we discussed. Let's push for a new more capable champion, humanoid ready (mujoco ready, ready for all of our tests)
+- **A new champion:** the sibling's `model-core-champion-v10` (its release v0.6.0, PR #80, issue #79), docs/51,
+  D-081. It beats v09 in the cellular world on fresh evaluation seeds (+0.018 legacy, +0.0068 `new_env_v1`), and
+  with roots on its frozen trunk passes 12 of 30 named scenes of the tendon gate and 93 of 100 pushes over five
+  seeds, against v09's 8 and 74. The promotion rule was written before the results.
+- **How:** roots (the robot's own inputs and outputs beside the champion's), a frozen trunk (any trunk movement cost
+  the world and did not help the gate), a paired world score, and the body as selection among evolved trunks. The
+  hand-written controller's demonstrations are the supervised step; PPO with pushes and wind the reinforcement step.
+- **Not met:** "ready for all of our tests". v10 passes the stand gate's easier half; the 30 N push and the winds
+  fail, and the get-up was not tried. A plain network is still better on this body (22 of 30).
+- **Stopped:** one job was ended when the machine ran short of memory. Two longer root trainings were not gated and
+  the RPO roots were not finished (the sibling's #81). Not restarted.
