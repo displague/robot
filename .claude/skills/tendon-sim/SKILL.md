@@ -434,9 +434,10 @@ before every commit that touches `sim_tendon.py`, an exporter, `cad/skeleton.jso
 - Re-run `--demo` when `sim/getup_params.json` or the get-up changes; the sibling's trainer replays that file.
 - If `EYES` moves, re-export both models; policies trained with eyes depend on the baseline.
 
-## The sibling's champion on this robot (docs/51, D-081)
+## The sibling's champion on this robot (docs/51, docs/52, D-081)
 
-- `model-core-champion-v10` (sibling release v0.6.0) carries this robot's roots. To run it on the tendon model, from
+- `model-core-champion-v10` carries this robot's roots (sibling release v0.6.1: seed 1's, trained 150 + 300
+  iterations; 4 of 6 named scenes, 44 W; docs/52). To run it on the tendon model, from
   the sibling: `python -m ai_embedded_dynamic_diversity.rl.cut_back embody artifacts/model-core-champion-v10.pt
   tendon32 v10-tendon32.pt`, then `python -m ai_embedded_dynamic_diversity.rl.tendon_eval v10-tendon32.pt` (about
   2 minutes; six named scenes and 20 random pushes). `tools/record_policy.py` records it as any sibling policy.

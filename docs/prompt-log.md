@@ -1236,3 +1236,18 @@ because its reference list cannot be changed after creation. docs/references.md 
   fail, and the get-up was not tried. A plain network is still better on this body (22 of 30).
 - **Stopped:** one job was ended when the machine ran short of memory. Two longer root trainings were not gated and
   the RPO roots were not finished (the sibling's #81). Not restarted.
+
+## P-080 (2026-11-18) Continue: restart the runs stopped for memory, one at a time
+
+> continue
+
+Asked whether this meant restarting the runs stopped for memory, the owner chose: "Restart, one at a time
+(Recommended)".
+
+- **Longer roots training, five seeds a side** (docs/52): v10 passes 19 of 30 named scenes of the tendon gate and
+  99 of 100 pushes; v09 15 and 98. v10 holds the 30 N push on four seeds, v09 on none. Both winds fail everywhere.
+- **The champion's body:** the sibling's champion file now carries seed 1's longer-trained roots (4 of 6, 20 of 20,
+  44 W; its release v0.6.1, PR #83, issue #82). Same trunk.
+- **The open RPO robot:** neither core's roots learned to stand; no difference between v10 and v09.
+- **The second-generation core** `g2-s11`: 2 of 6 on both seeds; worse than v10 on this body, not promoted.
+- All runs were serial (a stand run holds about 10 GB); nothing was reaped.
