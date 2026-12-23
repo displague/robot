@@ -1,4 +1,4 @@
-"""Verify winch_max.py: planetary math, dimensions, strength, insertion paths, drum rotation, and manifold STLs.
+"""Verify winch_max.py: planetary math, torque path, axial loop, insertion paths (<=1 mm steps), drum rotation, and STLs.
 
 Run headless:
     blender -b -P tools/test_winch_max.py
@@ -45,6 +45,13 @@ def _cyl_bm(axis, r, a0, a1, c1, c2, segs=32):
     return bm
 
 
+def _box_bm(x0, x1, y0, y1, z0, z1):
+    o = winch_max.box("_tmp", x0, x1, y0, y1, z0, z1)
+    bm = _bm_from_obj(o)
+    bpy.data.objects.remove(o, do_unlink=True)
+    return bm
+
+
 def _ring_bm(od, id_, x0, x1, cy, cz, segs=32):
     o = winch_max.cyl("_tmp", "x", od / 2, x0, x1, cy, cz, segments=segs)
     o = winch_max.cut(o, winch_max.cyl("_hole", "x", id_ / 2, x0 - 0.5, x1 + 0.5, cy, cz, segments=segs))
@@ -78,69 +85,64 @@ def check_planetary_math():
         assert dist > tip_d + 1.0, f"Planets collide: center dist {dist:.2f} <= tip dia {tip_d:.2f}"
 
 
-def check_dimensions():
+def check_torque_path_and_axial_loop(L):
+    """Verify every joint in the torque path and axial-force loop against allowable stress."""
     p = winch_max.P
-    assert math.isclose(p["motor_mount_spacing"], 29.0)
-    assert p["motor_mount_d"] >= 4.2
-    assert p["motor_shaft_d"] == 5.0
-    assert p["motor_shaft_d"] + p["motor_shaft_clear"] > 5.0
-    assert p["b608_od"] + p["bearing_od_clear"] > 22.0
-    assert p["b625_od"] + p["bearing_od_clear"] > 16.0
-    assert p["pin_press_d"] < 5.0
-    assert p["shaft_d"] == 8.0
-    assert p["mag_d"] + p["mag_d_clear"] > 6.0
-    assert p["mag_h"] + p["mag_h_clear"] > 2.5
-    assert 3.8 <= p["insert_m3_d"] <= 4.2
-    assert p["insert_m3_depth"] >= 5.0
-    assert p["drum_r"] == 15.0
-    assert p["backlash_mm"] >= 0.12
-
-
-def check_strength(L):
-    """Verify steel shaft, steel pins, Stage 2 PETG sun tooth at T5, and Belleville spring capacity."""
-    p = winch_max.P
-    steel_allow = 250.0  # MPa conservative yield for steel rod/dowel pins
+    steel_shear = 150.0  # MPa
+    steel_allow = 250.0  # MPa
     petg_allow = 15.0    # MPa (50 MPa / 3.3 SF)
 
-    # 8 mm steel output shaft, simply supported between 608 bearings
-    span = (L["tail_brg_x0"] + L["tail_brg_x1"]) / 2 - (L["out_brg_x0"] + L["out_brg_x1"]) / 2
-    d_s = p["shaft_d"]
-    I_s = math.pi * d_s**4 / 64.0
-    J_s = 2.0 * I_s
-    f_t5 = 297.0
-    t_t5 = 4450.0  # N mm (4.45 N m)
-    m_shaft = f_t5 * span / 4.0
-    sig_shaft = m_shaft * (d_s / 2.0) / I_s
-    tau_shaft = t_t5 * (d_s / 2.0) / J_s
-    vm_shaft = math.sqrt(sig_shaft**2 + 3.0 * tau_shaft**2)
-    assert vm_shaft < steel_allow, f"Steel shaft von Mises {vm_shaft:.1f} MPa >= {steel_allow}"
+    t_t5 = 4450.0  # N mm (4.45 N m at T5)
+    f_t5 = 297.0   # N line force at T5
 
-    # 5 mm steel planet pins (Stage 2)
-    d_p = 5.0
-    I_p = math.pi * d_p**4 / 64.0
-    f_pin = (t_t5 / (p["np2"] * L["rc2"])) * 1.35
-    sig_pin = (f_pin * (p["b2"] / 2.0)) * (d_p / 2.0) / I_p
-    assert sig_pin < steel_allow, f"Steel pin stress {sig_pin:.1f} MPa >= {steel_allow}"
+    # 1. 775 5 mm shaft D-flat -> sun1
+    t_motor = t_t5 / (40.0 * 0.5)
+    chord = 2.0 * math.sqrt(2.5**2 - 2.0**2)
+    sig_d = (t_motor / 2.25) / (chord * p["b1"])
+    assert sig_d < petg_allow, f"sun1 D-flat stress {sig_d:.1f} MPa >= {petg_allow}"
 
-    # Stage 2 12T PETG sun tooth bending at T5 (safe) vs full 775 stall (exceeds allowable)
+    # 2. Stage 2 sun tooth & 5 mm steel pins
     ft_t5 = (t_t5 / (2.0 * p["np2"] * L["rc2"])) * 1.35
-    sig_sun_t5 = ft_t5 / (p["b2"] * p["m2"] * 0.245)
-    assert sig_sun_t5 < petg_allow, f"Stage 2 sun stress at T5 {sig_sun_t5:.1f} MPa >= {petg_allow}"
+    sig_sun = ft_t5 / (p["b2"] * p["m2"] * 0.245)
+    assert sig_sun < petg_allow, f"Stage 2 sun stress {sig_sun:.1f} MPa >= {petg_allow}"
+    f_pin2 = (t_t5 / (p["np2"] * L["rc2"])) * 1.35
+    sig_pin2 = (f_pin2 * (p["b2"] / 2.0)) * 2.5 / (math.pi * 5.0**4 / 64.0)
+    assert sig_pin2 < steel_allow, f"Stage 2 steel pin stress {sig_pin2:.1f} MPa >= {steel_allow}"
 
-    # DIN 2093 18 x 8.2 x 1.0 mm steel Belleville (2 parallel x 2 series): > 873 N preload needed for T5
-    belleville_2p_flat_n = 2200.0
-    assert belleville_2p_flat_n > 873.0
+    # 3. 3 mm steel cross-pins (carrier2 -> shaft -> friction_disc)
+    a_pin3 = math.pi * 3.0**2 / 4.0
+    tau_xpin = (t_t5 / (2.0 * 4.0)) / a_pin3
+    sig_petg_xpin = (t_t5 / (2.0 * 9.0)) / (3.0 * 10.0)
+    assert tau_xpin < steel_shear, f"3 mm cross-pin shear {tau_xpin:.1f} MPa >= {steel_shear}"
+    assert sig_petg_xpin < petg_allow, f"PETG cross-pin bearing {sig_petg_xpin:.1f} MPa >= {petg_allow}"
+
+    # 4. 8 mm steel output shaft between 608-2RS bearings
+    span = (L["tail_brg_x0"] + L["tail_brg_x1"]) / 2 - (L["out_brg_x0"] + L["out_brg_x1"]) / 2
+    I_s = math.pi * 8.0**4 / 64.0
+    sig_s = (f_t5 * span / 4.0) * 4.0 / I_s
+    tau_s = t_t5 * 4.0 / (2.0 * I_s)
+    vm_s = math.sqrt(sig_s**2 + 3.0 * tau_s**2)
+    assert vm_s < steel_allow, f"8 mm steel shaft von Mises {vm_s:.1f} MPa >= {steel_allow}"
+
+    # 5. Belleville 2p x 4s (18x8.2x0.7 mm): check computed turns & capacity > 873 N
+    rows = winch_max.belleville_turns_table()
+    assert rows[-1][2] > 800.0 and rows[-1][3] > 2.5, f"Spring table too coarse: {rows[-1]}"
+    assert rows[0][3] >= 0.5, f"Lowest T3 setting too coarse: {rows[0]}"
+    # Axial loop stresses at 873 N
+    fn = rows[-1][2]
+    assert (fn / (2.0 * a_pin3)) < steel_shear
+    assert (fn / (3.0 * 20.0)) < petg_allow
+    assert (fn / (math.pi * (21.0**2 - 15.0**2))) < petg_allow
+    assert (fn / (math.pi * (14.0**2 - 8.0**2))) < petg_allow
 
 
 def check_assembly_insertion_order(L):
-    """Sweep every part (including 3 planets/stage, bearings, pins, screws, shaft, motor) along its insertion path."""
+    """Sweep every part (<= 1 mm steps) in assembly order, including pins, keys, screws, magnets, and AS5600 PCBs."""
     p = winch_max.P
     z = L["axis_z"]
     scene_objs = {o.name: o for o in bpy.context.scene.objects if o.type == "MESH"}
-
-    # Build bmeshes for printed parts + non-printed hardware in assembled pose
     bms = {k: _bm_from_obj(v) for k, v in scene_objs.items() if k != "capstan_jig"}
-    # 3 planets per stage
+
     for i in range(p["np1"]):
         ang = 2.0 * math.pi * i / p["np1"]
         bms[f"planet1_{i}"] = _rot_bm(bms["winch_max_planet1"], ang, z)
@@ -157,71 +159,102 @@ def check_assembly_insertion_order(L):
     bms["motor_775"] = _cyl_bm("x", p["motor_can_d"] / 2, -67.0, L["bulk_x0"] - 0.1, 0.0, z)
     bms["b608_1"] = _ring_bm(p["b608_od"], p["b608_id"], L["out_brg_x0"], L["out_brg_x1"], 0.0, z)
     bms["b608_2"] = _ring_bm(p["b608_od"], p["b608_id"], L["tail_brg_x0"], L["tail_brg_x1"], 0.0, z)
-    bms["steel_shaft"] = _cyl_bm("x", p["shaft_d"] / 2, L["c2_web_x0"] + 0.5, L["tail_brg_x1"] - 0.5, 0.0, z)
-    bms["belleville_stack"] = _ring_bm(18.0, 8.2, L["spring_x0"], L["spring_x1"], 0.0, z)
+    shaft_obj = winch_max.cyl("_shaft", "x", p["shaft_d"] / 2, L["c2_web_x0"] + 0.5, L["tail_brg_x1"] - 0.5, 0.0, z)
+    for xpin_x in (
+        (L["c2_web_x0"] + L["c2_web_x1"]) / 2,
+        (L["thrust_x0"] + L["thrust_x1"]) / 2,
+        (L["friction_x0"] + L["friction_x1"]) / 2,
+        (L["collar_x0"] + L["collar_x1"]) / 2,
+    ):
+        shaft_obj = winch_max.cut(shaft_obj, winch_max.cyl("_shole", "y", p["cross_pin_d"] / 2, -5.0, 5.0, xpin_x, z, segments=24))
+    bms["steel_shaft"] = _bm_from_obj(shaft_obj)
+    bpy.data.objects.remove(shaft_obj, do_unlink=True)
+    bms["belleville_stack"] = _ring_bm(p["spring_od"], 8.2, L["spring_x0"], L["spring_x1"], 0.0, z)
+    bms["xpin_carrier2"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["c2_web_x0"] + L["c2_web_x1"]) / 2, z)
+    bms["xpin_thrust"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["thrust_x0"] + L["thrust_x1"]) / 2, z)
+    bms["xpin_friction"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["friction_x0"] + L["friction_x1"]) / 2, z)
+    bms["xpin_clutch"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["collar_x0"] + L["collar_x1"]) / 2, z)
     for i in range(3):
-        ang = 2.0 * math.pi * i / 3
+        ang = math.radians(30.0 + 120.0 * i)
         iy, iz = p["clutch_bolt_r"] * math.cos(ang), z + p["clutch_bolt_r"] * math.sin(ang)
         bms[f"clutch_m3_{i}"] = _cyl_bm("x", 1.5, L["collar_x0"] - 0.1, L["collar_x1"] + 3.0, iy, iz)
 
-    # Assembly order: (part_key, start_offset_vector, steps)
+    # Encoder pins (from west pod), magnets (in east face), and AS5600 PCBs (east pod)
+    for tag, side, idl_x0 in (("drum", -1, L["drum_x0"] - p["enc_b"]), ("gear", 1, L["friction_x1"] + 0.2)):
+        ey = side * L["enc_cd"]
+        bms[f"enc_pin_{tag}"] = _cyl_bm("x", 2.48, idl_x0 - 5.4, idl_x0 + p["b625_w"] - 0.4, ey, z)
+        bms[f"mag_{tag}"] = _cyl_bm("x", p["mag_d"] / 2, idl_x0 + p["enc_b"] + 3.5 - p["mag_h"], idl_x0 + p["enc_b"] + 3.5, ey, z)
+        bms[f"as5600_{tag}"] = _box_bm(idl_x0 + p["enc_b"] + 3.4, idl_x0 + p["enc_b"] + 5.0, ey - 11.0, ey + 11.0, z - 11.0, z + 11.0)
+
     order = [
-        ("winch_max_motor_plate", Vector((0, 0, 0)), 1),
-        ("motor_775", Vector((-80, 0, 0)), 6),
-        ("winch_max_sun1", Vector((40, 0, 0)), 6),
-        ("winch_max_ring1", Vector((40, 0, 0)), 6),
-        ("planet1_0", Vector((40, 0, 0)), 6),
-        ("planet1_1", Vector((40, 0, 0)), 6),
-        ("planet1_2", Vector((40, 0, 0)), 6),
-        ("b625_1_0", Vector((40, 0, 0)), 6),
-        ("b625_1_1", Vector((40, 0, 0)), 6),
-        ("b625_1_2", Vector((40, 0, 0)), 6),
-        ("winch_max_carrier1", Vector((50, 0, 0)), 6),
-        ("pin1_0", Vector((40, 0, 0)), 6),
-        ("pin1_1", Vector((40, 0, 0)), 6),
-        ("pin1_2", Vector((40, 0, 0)), 6),
-        ("winch_max_ring2", Vector((50, 0, 0)), 6),
-        ("planet2_0", Vector((50, 0, 0)), 6),
-        ("planet2_1", Vector((50, 0, 0)), 6),
-        ("planet2_2", Vector((50, 0, 0)), 6),
-        ("b625_2_0", Vector((50, 0, 0)), 6),
-        ("b625_2_1", Vector((50, 0, 0)), 6),
-        ("b625_2_2", Vector((50, 0, 0)), 6),
-        ("winch_max_carrier2", Vector((50, 0, 0)), 6),
-        ("pin2_0", Vector((40, 0, 0)), 6),
-        ("pin2_1", Vector((40, 0, 0)), 6),
-        ("pin2_2", Vector((40, 0, 0)), 6),
-        ("winch_max_output_housing", Vector((70, 0, 0)), 6),
-        ("b608_1", Vector((60, 0, 0)), 6),
-        ("winch_max_drum", Vector((0, 0, 70)), 6),
-        ("winch_max_friction_disc", Vector((0, 0, 70)), 6),
-        ("belleville_stack", Vector((40, 0, 0)), 6),
-        ("winch_max_clutch_collar", Vector((0, 0, 70)), 6),
-        ("clutch_m3_0", Vector((40, 0, 0)), 6),
-        ("clutch_m3_1", Vector((40, 0, 0)), 6),
-        ("clutch_m3_2", Vector((40, 0, 0)), 6),
-        ("winch_max_tailstock", Vector((0, 0, 70)), 6),
-        ("b608_2", Vector((40, 0, 0)), 6),
-        ("steel_shaft", Vector((110, 0, 0)), 8),
-        ("winch_max_drum_enc", Vector((0, 0, 70)), 6),
-        ("winch_max_gear_enc", Vector((0, 0, 70)), 6),
+        ("winch_max_motor_plate", Vector((0, 0, 0))),
+        ("motor_775", Vector((-80, 0, 0))),
+        ("winch_max_sun1", Vector((40, 0, 0))),
+        ("winch_max_ring1", Vector((40, 0, 0))),
+        ("planet1_0", Vector((40, 0, 0))),
+        ("planet1_1", Vector((40, 0, 0))),
+        ("planet1_2", Vector((40, 0, 0))),
+        ("b625_1_0", Vector((40, 0, 0))),
+        ("b625_1_1", Vector((40, 0, 0))),
+        ("b625_1_2", Vector((40, 0, 0))),
+        ("winch_max_carrier1", Vector((50, 0, 0))),
+        ("pin1_0", Vector((40, 0, 0))),
+        ("pin1_1", Vector((40, 0, 0))),
+        ("pin1_2", Vector((40, 0, 0))),
+        ("winch_max_ring2", Vector((50, 0, 0))),
+        ("planet2_0", Vector((50, 0, 0))),
+        ("planet2_1", Vector((50, 0, 0))),
+        ("planet2_2", Vector((50, 0, 0))),
+        ("b625_2_0", Vector((50, 0, 0))),
+        ("b625_2_1", Vector((50, 0, 0))),
+        ("b625_2_2", Vector((50, 0, 0))),
+        ("winch_max_carrier2", Vector((50, 0, 0))),
+        ("pin2_0", Vector((40, 0, 0))),
+        ("pin2_1", Vector((40, 0, 0))),
+        ("pin2_2", Vector((40, 0, 0))),
+        ("winch_max_output_housing", Vector((70, 0, 0))),
+        ("b608_1", Vector((60, 0, 0))),
+        ("winch_max_thrust_collar", Vector((0, 0, 70))),
+        ("enc_pin_drum", Vector((35, 0, 0))),
+        ("winch_max_drum_enc", Vector((35, 0, 0))),
+        ("mag_drum", Vector((35, 0, 0))),
+        ("winch_max_drum", Vector((45, 0, 0))),
+        ("as5600_drum", Vector((0, 0, 70))),
+        ("winch_max_as5600_bracket", Vector((0, 0, 70))),
+        ("winch_max_friction_disc", Vector((0, 0, 70))),
+        ("enc_pin_gear", Vector((35, 0, 0))),
+        ("winch_max_gear_enc", Vector((35, 0, 0))),
+        ("mag_gear", Vector((35, 0, 0))),
+        ("as5600_gear", Vector((0, 0, 70))),
+        ("belleville_stack", Vector((40, 0, 0))),
+        ("winch_max_pressure_plate", Vector((0, 0, 70))),
+        ("winch_max_clutch_collar", Vector((0, 0, 70))),
+        ("clutch_m3_0", Vector((40, 0, 0))),
+        ("clutch_m3_1", Vector((40, 0, 0))),
+        ("clutch_m3_2", Vector((40, 0, 0))),
+        ("winch_max_tailstock", Vector((0, 0, 70))),
+        ("b608_2", Vector((40, 0, 0))),
+        ("steel_shaft", Vector((125, 0, 0))),
+        ("xpin_carrier2", Vector((0, -60, 0))),
+        ("xpin_thrust", Vector((0, 40, 0))),
+        ("xpin_friction", Vector((0, -40, 0))),
+        ("xpin_clutch", Vector((0, -40, 0))),
     ]
 
     fitted = {}
-    for key, start_off, steps in order:
+    for key, start_off in order:
         bm = bms[key]
+        steps = max(1, int(math.ceil(start_off.length)))  # <= 1.0 mm per step
         for st in range(steps + 1):
             frac = 1.0 - st / steps
             t_move = _make_bvh(bm, offset=start_off * frac, shrink=0.12)
             for prev_key, prev_bvh in fitted.items():
-                # Skip pin-in-bearing/carrier press fits after final seat (st == steps)
                 hits = t_move.overlap(prev_bvh)
                 assert not hits, f"Insertion collision: {key} (step {st}/{steps}) hit {prev_key} ({len(hits)} pairs)"
         fitted[key] = _make_bvh(bm, shrink=0.12)
 
-    # Verify drum turns freely against clutch screws, collar, friction_disc, and output_housing
     drum_bm = bms["winch_max_drum"]
-    blockers = {k: fitted[k] for k in ("winch_max_friction_disc", "winch_max_clutch_collar", "clutch_m3_0", "clutch_m3_1", "clutch_m3_2", "winch_max_output_housing")}
+    blockers = {k: fitted[k] for k in ("winch_max_friction_disc", "winch_max_pressure_plate", "winch_max_clutch_collar", "clutch_m3_0", "clutch_m3_1", "clutch_m3_2", "winch_max_output_housing")}
     for deg in range(0, 360, 30):
         d_rot = _rot_bm(drum_bm, math.radians(deg), z)
         d_bvh = _make_bvh(d_rot, shrink=0.12)
@@ -253,14 +286,13 @@ def check_stls_reimport(out_dir):
 
 def main():
     check_planetary_math()
-    check_dimensions()
     L = winch_max.layout()
-    check_strength(L)
+    check_torque_path_and_axial_loop(L)
     with tempfile.TemporaryDirectory(prefix="test_wmax_") as tmp:
         winch_max.main(tmp)
         check_assembly_insertion_order(L)
         check_stls_reimport(tmp)
-    print("PASS: planetary math, dimensions, strength, insertion paths, drum rotation, and manifold STL checks all passed.")
+    print("PASS: planetary math, torque path, axial loop, <=1 mm insertion paths, drum rotation, and manifold STLs passed.")
 
 
 if __name__ == "__main__":

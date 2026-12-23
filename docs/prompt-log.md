@@ -1288,3 +1288,13 @@ Produced:
 - `cad/blender/winch_max.py`: split housing into `winch_max_motor_plate`, `winch_max_ring1`, `winch_max_ring2`, `winch_max_output_housing`, and `winch_max_tailstock`; moved `winch_max_friction_disc` and `8 mm` `winch_max_clutch_collar` east of `winch_max_drum` with `4x` DIN 2093 `18 x 8.2 x 1.0 mm` steel Belleville springs on an `8 mm x 95 mm` steel shaft; added `5 mm` steel dowel pin bores in `carrier1`/`carrier2` and `1:1` (`28:28`) AS5600 encoder idlers (`winch_max_drum_enc`, `winch_max_gear_enc`).
 - `tools/test_winch_max.py`: added `check_assembly_insertion_order` (sweeps every part including 3 planets/stage, bearings, steel pins, shaft, preload screws, and 775 motor), `check_drum_turns_freely` (`0..330 deg`), and `check_strength`.
 - Updated `docs/53-bench-test-plan.md`, `cad/blender/render.py`, `tools/mass_rollup.py`, and re-rendered `docs/img/winch_max.png`.
+
+## P-084 (2026-12-23) Torque-path & axial-force tables, cross-pins, pressure plate, thrust collar, and <=1 mm insertion sweep
+
+> PR 4 second review: write torque-path and axial-force tables in docs/53 and check them in tests; add D-flat on sun1, 3 mm steel cross-pins on carrier2/thrust_collar/friction_disc/clutch_collar, pressure_plate, thrust_collar, 2p x 4s 18x8.2x0.7 Belleville spring stack, T3 lock hole in ring2, west-pin/east-AS5600 encoder pods, <=1 mm insertion sweep including pins/magnets/AS5600 PCBs, and axial cross-section render.
+
+Produced:
+- `docs/53-bench-test-plan.md`: Torque-path table (motor to line at T5), axial-force loop table (873 N clutch preload), updated `2p x 4s` `18x8.2x0.7 mm` Belleville turns table (`0.75/1.43/2.14/2.85/3.17` turns), and updated extra parts list.
+- `cad/blender/winch_max.py`: added D-flat on `sun1`, `3.1 mm` cross-pin bores/slots on `carrier2`/`thrust_collar`/`friction_disc`/`clutch_collar`, `winch_max_thrust_collar`, `winch_max_pressure_plate`, `winch_max_as5600_bracket`, `T3` lock hole in `ring2` over `carrier2` web, and west-pin / east-AS5600 separation.
+- `tools/test_winch_max.py`: `<= 1 mm` insertion-path sweep across all 51 components (including steel cross-pins, encoder pins, magnets, AS5600 PCBs), torque-path & axial-loop stress checks, and `belleville_turns_table()` validation.
+- `docs/img/winch_max.png` and `docs/img/winch_max_section.png` (axial cross-section).

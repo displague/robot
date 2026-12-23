@@ -100,7 +100,13 @@ P = {
     # Steel Belleville clutch (east of drum, all rotating with 8 mm steel shaft)
     "clutch_od": 40.0,
     "clutch_bolt_r": 12.0,        # 3 x M3 preload screws in 8 mm collar
-    "spring_stack_len": 4.8,      # 4x DIN 2093 18x8.2x1.0 mm (2p x 2s)
+    "spring_stack_len": 6.8,      # 8x DIN 2093 18x8.2x0.7 mm (2p x 4s): 550 N/mm, 2.0 mm travel
+    "spring_od": 18.0,
+    "spring_t": 0.7,
+    "spring_h0": 0.50,
+    "pressure_plate_t": 3.0,
+    "thrust_collar_t": 5.0,
+    "cross_pin_d": 3.1,           # 3 mm steel cross-pin bore
     # Housing & line exit
     "wall": 4.5,
     "base_t": 6.0,
@@ -322,19 +328,39 @@ def layout():
     L["c2_web_x1"] = L["c2_web_x0"] + 6.5           # 44.6
     L["out_brg_x0"] = L["c2_web_x1"] + 1.0          # 45.6
     L["out_brg_x1"] = L["out_brg_x0"] + P["b608_w"] # 52.6
-    # Drum + 1:1 encoder gear + friction disc + Belleville stack + 8 mm collar + tailstock 608
-    L["drum_x0"] = L["out_brg_x1"] + 6.5            # 59.1 (room west of flange for 1:1 drum encoder gear)
-    L["drum_x1"] = L["drum_x0"] + P["drum_w"] + 2 * P["drum_flange_t"]  # 75.1
-    L["friction_x0"] = L["drum_x1"] + 0.3           # 75.4
-    L["friction_x1"] = L["friction_x0"] + 6.0       # 81.4 (holds 1:1 gear-output encoder gear)
-    L["spring_x0"] = L["friction_x1"] + 0.2         # 81.6
-    L["spring_x1"] = L["spring_x0"] + P["spring_stack_len"]  # 86.4
-    L["collar_x0"] = L["spring_x1"] + 0.2           # 86.6
-    L["collar_x1"] = L["collar_x0"] + 8.0           # 94.6 (8 mm thick -> 5.5 mm M3 inserts fit cleanly)
-    L["tail_brg_x0"] = L["collar_x1"] + 4.5         # 99.1 (clears 3 mm M3 screw heads)
-    L["tail_brg_x1"] = L["tail_brg_x0"] + P["b608_w"]  # 103.1
+    # Thrust collar + Drum + friction disc + Belleville stack + pressure plate + 8 mm collar + tailstock 608
+    L["thrust_x0"] = L["out_brg_x1"] + 0.8          # 53.4
+    L["thrust_x1"] = L["thrust_x0"] + P["thrust_collar_t"]  # 58.4
+    L["drum_x0"] = L["thrust_x1"] + P["enc_b"] + 0.5  # 63.9 (room west of flange for 1:1 drum encoder gear)
+    L["drum_x1"] = L["drum_x0"] + P["drum_w"] + 2 * P["drum_flange_t"]  # 84.9
+    L["friction_x0"] = L["drum_x1"] + 0.3           # 85.2
+    L["friction_x1"] = L["friction_x0"] + 6.0       # 91.2 (holds 1:1 gear-output encoder gear)
+    L["spring_x0"] = L["friction_x1"] + 0.2         # 91.4
+    L["spring_x1"] = L["spring_x0"] + P["spring_stack_len"]  # 98.2
+    L["pplate_x0"] = L["spring_x1"] + 0.2           # 98.4
+    L["pplate_x1"] = L["pplate_x0"] + P["pressure_plate_t"]  # 101.4
+    L["collar_x0"] = L["pplate_x1"] + 0.2           # 101.6
+    L["collar_x1"] = L["collar_x0"] + 8.0           # 109.6 (8 mm thick -> 5.5 mm M3 inserts)
+    L["tail_brg_x0"] = L["collar_x1"] + 4.5         # 114.1 (clears 3 mm M3 screw heads)
+    L["tail_brg_x1"] = L["tail_brg_x0"] + P["b608_w"]  # 121.1
     L["L"] = L["tail_brg_x1"]
     return L
+
+
+def belleville_turns_table():
+    """Return [(target_line_n, slip_nm, preload_n, turns_m3)] for 2p x 4s DIN 2093 18x8.2x0.7 mm."""
+    # Single disc k ~ 550 N / 0.50 mm = 1100 N/mm; 2p x 4s = 2 / 4 * 1100 = 550 N/mm (flat 1100 N)
+    k_stack = 550.0  # N/mm
+    pitch = 0.50     # mm/turn (M3)
+    mu = 0.28
+    rf = (2.0 / 3.0) * (21.0**3 - 15.0**3) / (21.0**2 - 15.0**2)  # 18.17 mm
+    rows = []
+    for line_n in (70.0, 133.0, 200.0, 267.0, 297.0):
+        slip_nm = line_n * (P["drum_r"] / 1000.0)
+        preload_n = (slip_nm * 1000.0) / (mu * rf)
+        turns = (preload_n / k_stack) / pitch
+        rows.append((line_n, slip_nm, preload_n, turns))
+    return rows
 
 
 def _flange_ears(obj, x0, x1, r_outer, r_bolt, z, hole_d, depth=None):
@@ -400,6 +426,9 @@ def make_ring2(L):
         ),
     )
     h = _flange_ears(h, x0, x1, L["outer_r"], L["bolt_r"], z, P["m3_clear_d"])
+    # T3 carrier lock-pin hole (+Z) and cross-pin assembly access hole (+Y) directly over carrier2's web
+    h = cut(h, cyl("t3_lock", "z", P["pin_lock_d"] / 2, z + L["rc2"] - 2.0, z + L["outer_r"] + 2.0, (L["c2_web_x0"] + L["c2_web_x1"]) / 2, 0.0, segments=33))
+    h = cut(h, cyl("xpin_access", "y", P["m3_clear_d"] / 2, -L["outer_r"] - 2.0, -L["r2_pitch_r"], (L["c2_web_x0"] + L["c2_web_x1"]) / 2, z, segments=33))
     return h
 
 
@@ -412,35 +441,59 @@ def make_output_housing(L):
         h = cut(h, cyl("bolt", "z", P["bolt_d"] / 2, -1.0, P["base_t"] + 1.0, L["L"], by, segments=33))
     # M3 insert pockets in base plate for bolted tailstock pillow block
     for by in (-16.0, 16.0):
-        h = cut(h, cyl("tail_ins", "z", P["insert_m3_d"] / 2, P["base_t"] - P["insert_m3_depth"], P["base_t"] + 1.0, (L["tail_brg_x0"] + L["tail_brg_x1"]) / 2, by, segments=37))
+        h = cut(h, cyl("tail_ins", "z", P["insert_m3_d"] / 2, P["base_t"] - P["insert_m3_depth"], P["base_t"] + 1.0, (L["tail_brg_x0"] + L["tail_brg_x1"]) / 2, by, segments=31))
     # Front 608 bearing bulkhead
     h = join(h, box("saddle1", x0, x1, -28.0, 28.0, P["base_t"] - 0.5, z - 10.0))
     h = join(h, cyl("out_bulk", "x", L["outer_r"], x0, x1, 0.0, z))
     h = cut(h, cyl("out_608_bore", "x", (P["b608_od"] + P["bearing_od_clear"]) / 2, x0 - 0.5, x1 + 0.5, 0.0, z))
     h = _flange_ears(h, x0, x1, L["outer_r"], L["bolt_r"], z, P["insert_m3_d"], depth=P["insert_m3_depth"])
 
-    # T3 carrier lock-pin boss on top of output bulkhead (pins carrier2 through radial hole)
-    h = cut(h, cyl("t3_lock", "z", P["pin_lock_d"] / 2, z, z + L["outer_r"] + 2.0, (x0 + x1) / 2, 0.0, segments=33))
-
-    # Tangent ceramic guide-ring exit boss
+    # Tangent ceramic guide-ring exit boss (no T3 hole here: T3 hole is in ring2 over carrier2 web)
     exit_x = (L["drum_x0"] + L["drum_x1"]) / 2
     exit_z = z - P["drum_r"]
     h = join(h, box("exit_block", exit_x - 7.0, exit_x + 7.0, P["drum_flange_r"] + 2.0, L["W"] / 2 + 4.0, P["base_t"] - 0.5, exit_z + 7.0))
     h = cut(h, cyl("line_bore", "y", P["line_bore_d"] / 2, P["drum_flange_r"], L["W"] / 2 + 5.0, exit_x, exit_z, segments=33))
-    h = cut(h, cyl("guide_seat", "y", P["guide_ring_od"] / 2, L["W"] / 2 + 4.0 - P["guide_ring_depth"], L["W"] / 2 + 5.0, exit_x, exit_z, segments=41))
+    h = cut(
+        h,
+        cyl(
+            "guide_seat",
+            "y",
+            P["guide_ring_od"] / 2,
+            L["W"] / 2 + 4.0 - P["guide_ring_depth"],
+            L["W"] / 2 + 5.0,
+            exit_x,
+            exit_z,
+            segments=41,
+        ),
+    )
 
-    # Dual AS5600 encoder pods (1:1 gears on 5 mm steel pins / 625ZZ at +Y and -Y = L["enc_cd"])
-    # Pod sits east of mag_hub (1.5 mm AS5600 air gap); 5 mm steel pin presses from +X through pod into idler.
+    # Dual AS5600 encoder pods: 5 mm steel pin anchored on WEST pod; bolted AS5600 bracket on EAST baseplate
     for side, idl_x0 in ((-1, L["drum_x0"] - P["enc_b"]), (1, L["friction_x1"] + 0.2)):
         ey = side * L["enc_cd"]
-        pod_x0 = idl_x0 + P["enc_b"] + 5.0
         y0, y1 = (ey - 11.0, -22.0) if side < 0 else (22.0, ey + 11.0)
-        h = join(h, box(f"enc_pod_{side}", pod_x0, pod_x0 + 10.0, y0, y1, P["base_t"] - 0.5, z + 12.0))
-        h = cut(h, cyl(f"enc_pin_{side}", "x", P["pin_press_d"] / 2, pod_x0 - 0.5, pod_x0 + 10.5, ey, z, segments=37))
-        for sy in (-1, 1):
-            for sz in (-1, 1):
-                h = cut(h, cyl(f"as5600_{side}_{sy}_{sz}", "x", P["insert_m3_d"] / 2, pod_x0 - 0.5, pod_x0 + P["insert_m3_depth"], ey + sy * P["as5600_hole_span"] / 2, z + sz * P["as5600_hole_span"] / 2, segments=33))
+        pin_x0 = max(idl_x0 - 8.0, L["out_brg_x1"] + 0.5)
+        h = join(h, box(f"enc_pin_pod_{side}", pin_x0, idl_x0 - 0.5, y0, y1, P["base_t"] - 0.5, z + 10.0))
+        h = cut(h, cyl(f"enc_pin_{side}", "x", P["pin_press_d"] / 2, pin_x0 - 0.5, idl_x0, ey, z, segments=37))
+        sens_x0 = idl_x0 + P["enc_b"] + 5.0
+        for sy in (-7.0, 7.0):
+            h = cut(h, cyl(f"as5600_base_{side}_{sy}", "z", P["insert_m3_d"] / 2, P["base_t"] - P["insert_m3_depth"], P["base_t"] + 1.0, sens_x0 + 4.0, ey + sy, segments=31))
     return h
+
+
+def make_as5600_bracket(L):
+    """Bolted AS5600 sensor bracket (print x2: one at drum encoder, one at gear encoder)."""
+    z = L["axis_z"]
+    idl_x0 = L["drum_x0"] - P["enc_b"]
+    ey = -L["enc_cd"]
+    sens_x0 = idl_x0 + P["enc_b"] + 5.0
+    b = box("winch_max_as5600_bracket", sens_x0, sens_x0 + 8.0, ey - 12.0, ey + 12.0, P["base_t"], z + 12.0)
+    for sy in (-7.0, 7.0):
+        b = cut(b, cyl(f"b_clr_{sy}", "z", P["m3_clear_d"] / 2, P["base_t"] - 0.5, P["base_t"] + 10.0, sens_x0 + 4.0, ey + sy, segments=33))
+        b = cut(b, box(f"b_cut_{sy}", sens_x0 - 0.5, sens_x0 + 8.5, ey + sy - 4.0 if sy < 0 else ey + sy - 4.0, ey + sy + 4.0, P["base_t"] + 6.0, z + 13.0))
+    for sy in (-1, 1):
+        for sz in (-1, 1):
+            b = cut(b, cyl(f"as5600_{sy}_{sz}", "x", P["insert_m3_d"] / 2, sens_x0 - 0.5, sens_x0 + P["insert_m3_depth"], ey + sy * P["as5600_hole_span"] / 2, z + sz * P["as5600_hole_span"] / 2, segments=33))
+    return b
 
 
 def make_tailstock(L):
@@ -458,7 +511,11 @@ def make_tailstock(L):
 def make_sun1(L):
     z = L["axis_z"]
     s = make_spur_gear("winch_max_sun1", P["s1"], P["m1"], L["s1_x0"], L["s1_x1"], 0.0, z, backlash=P["backlash_mm"])
-    s = cut(s, cyl("bore", "x", (P["motor_shaft_d"] + P["motor_shaft_clear"]) / 2, L["s1_x0"] - 1.0, L["s1_x1"] + 1.0, 0.0, z))
+    bore_r = (P["motor_shaft_d"] + P["motor_shaft_clear"]) / 2
+    s = cut(s, cyl("bore", "x", bore_r, L["s1_x0"] - 1.0, L["s1_x1"] + 1.0, 0.0, z))
+    # 0.5 mm D-flat key on the 5 mm motor shaft
+    flat_z = z + P["motor_shaft_d"] / 2 - 0.5 + P["motor_shaft_clear"] / 2
+    s = join(s, box("d_flat", L["s1_x0"], L["s1_x1"], -bore_r - 0.05, bore_r + 0.05, flat_z, z + bore_r + 0.05))
     return s
 
 
@@ -502,8 +559,9 @@ def make_carrier2(L):
         ang = 2.0 * math.pi * i / P["np2"]
         py, pz = L["rc2"] * math.cos(ang), z + L["rc2"] * math.sin(ang)
         c = cut(c, cyl(f"pin2_hole_{i}", "x", P["pin_press_d"] / 2, L["c2_web_x0"] - 0.5, L["c2_web_x1"] + 0.5, py, pz, segments=37))
-    # Bore for 8 mm steel output shaft
+    # Bore for 8 mm steel output shaft + 3 mm steel cross-pin bore (carries 4.45 N m)
     c = cut(c, cyl("shaft_bore", "x", (P["shaft_d"] + P["shaft_key_clear"]) / 2, L["c2_web_x0"] - 0.5, L["c2_web_x1"] + 0.5, 0.0, z))
+    c = cut(c, cyl("cross_pin", "y", P["cross_pin_d"] / 2, -(L["rc2"] + 6.5), 14.5, (L["c2_web_x0"] + L["c2_web_x1"]) / 2, z, segments=33))
     # T3 radial lock-pin notch
     c = cut(c, cyl("t3_pin", "z", P["pin_lock_d"] / 2, z, z + L["rc2"] + 6.0, (L["c2_web_x0"] + L["c2_web_x1"]) / 2, 0.0, segments=33))
     return c
@@ -527,25 +585,45 @@ def make_drum(L):
     return d
 
 
+def make_thrust_collar(L):
+    """5 mm thick thrust collar pinned to 8 mm steel shaft; closes the 873 N drum axial force."""
+    z = L["axis_z"]
+    t = cyl("winch_max_thrust_collar", "x", 14.0, L["thrust_x0"], L["thrust_x1"], 0.0, z)
+    t = cut(t, cyl("shaft_bore", "x", (P["shaft_d"] + P["shaft_key_clear"]) / 2, L["thrust_x0"] - 0.5, L["thrust_x1"] + 0.5, 0.0, z))
+    t = cut(t, cyl("cross_pin", "y", P["cross_pin_d"] / 2, -14.5, 14.5, (L["thrust_x0"] + L["thrust_x1"]) / 2, z, segments=33))
+    return t
+
+
 def make_friction_disc(L):
-    """Separate keyed friction disc (east of drum) + 1:1 gear-output encoder drive teeth."""
+    """Separate friction disc (east of drum) with 3 mm cross-pin slot + 1:1 gear-output encoder teeth."""
     z = L["axis_z"]
     f = cyl("winch_max_friction_disc", "x", P["clutch_od"] / 2, L["friction_x0"], L["friction_x1"], 0.0, z)
     f = join(f, make_spur_gear("gear_enc_drv", P["enc_z"], P["enc_m"], L["friction_x1"] - 0.2, L["friction_x1"] + P["enc_b"] + 0.2, 0.0, z, backlash=P["backlash_mm"]))
     f = cut(f, cyl("spring_seat", "x", 10.0, L["friction_x1"], L["friction_x1"] + P["enc_b"] + 0.5, 0.0, z, segments=41))
     f = cut(f, cyl("shaft_bore", "x", (P["shaft_d"] + P["shaft_key_clear"]) / 2, L["friction_x0"] - 0.5, L["friction_x1"] + 0.5, 0.0, z))
+    # Axial cross-pin slot so friction_disc transmits 4.45 N m from 8 mm shaft while sliding axially
+    f = cut(f, box("cross_slot", L["friction_x0"] + 0.8, L["friction_x1"] - 0.8, -P["clutch_od"] / 2 - 0.5, 14.5, z - P["cross_pin_d"] / 2, z + P["cross_pin_d"] / 2))
     ar = (P["drum_r"] + P["drum_flange_r"]) / 2
     f = cut(f, cyl("t7_pin", "x", P["pin_lock_d"] / 2, L["friction_x0"] - 0.5, L["friction_x1"] + 0.5, -ar, z, segments=33))
     return f
 
 
+def make_pressure_plate(L):
+    """3 mm thick pressure ring bridging 3 x M3 screws (r=12 mm) to Belleville stack (r=4.1..9 mm)."""
+    z = L["axis_z"]
+    p = cyl("winch_max_pressure_plate", "x", 14.5, L["pplate_x0"], L["pplate_x1"], 0.0, z)
+    p = cut(p, cyl("shaft_bore", "x", (P["shaft_d"] + P["shaft_drum_clear"]) / 2, L["pplate_x0"] - 0.5, L["pplate_x1"] + 0.5, 0.0, z))
+    return p
+
+
 def make_clutch_collar(L):
-    """8 mm thick collar keyed to 8 mm steel shaft; holds 3 x M3 heat-set inserts (5.5 mm deep)."""
+    """8 mm thick collar pinned to 8 mm steel shaft; holds 3 x M3 heat-set inserts (5.5 mm deep)."""
     z = L["axis_z"]
     c = cyl("winch_max_clutch_collar", "x", P["clutch_od"] / 2, L["collar_x0"], L["collar_x1"], 0.0, z)
     c = cut(c, cyl("shaft_bore", "x", (P["shaft_d"] + P["shaft_key_clear"]) / 2, L["collar_x0"] - 0.5, L["collar_x1"] + 0.5, 0.0, z))
+    c = cut(c, cyl("cross_pin", "y", P["cross_pin_d"] / 2, -P["clutch_od"] / 2 - 0.5, 14.5, (L["collar_x0"] + L["collar_x1"]) / 2, z, segments=33))
     for i in range(3):
-        ang = 2.0 * math.pi * i / 3
+        ang = math.radians(30.0 + 120.0 * i)
         iy, iz = P["clutch_bolt_r"] * math.cos(ang), z + P["clutch_bolt_r"] * math.sin(ang)
         c = cut(c, cyl(f"tip_m3_{i}", "x", P["m3_clear_d"] / 2, L["collar_x0"] - 0.5, L["collar_x1"] + 0.5, iy, iz, segments=33))
         c = cut(c, cyl(f"ins_m3_{i}", "x", P["insert_m3_d"] / 2, L["collar_x1"] - P["insert_m3_depth"], L["collar_x1"] + 1.0, iy, iz, segments=37))
@@ -597,11 +675,14 @@ def main(out_dir):
         make_carrier1(L),
         make_planet2(L),
         make_carrier2(L),
+        make_thrust_collar(L),
         make_drum(L),
         make_friction_disc(L),
+        make_pressure_plate(L),
         make_clutch_collar(L),
         make_encoder_idler("winch_max_drum_enc", L["drum_x0"] - P["enc_b"], -1, L),
         make_encoder_idler("winch_max_gear_enc", L["friction_x1"] + 0.2, 1, L),
+        make_as5600_bracket(L),
         make_capstan_jig(L),
     ]
     os.makedirs(out_dir, exist_ok=True)
