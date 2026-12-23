@@ -1,28 +1,35 @@
 /*
  * bench_logger.c - ESP32-S3-DevKitC-1 N16R8 bench logger and drive firmware (docs/53, D-021).
  *
- * Streams 500 Hz CSV over USB Serial/JTAG with the 12 docs/53 columns plus raw counts:
- *   t_s,v_bus_v,duty,i_a,enc_motor_rad,enc_gear_rad,enc_drum_rad,enc_lever_rad,
- *   f1_n,f2_n,temp_can_c,temp_gear_c,raw_i_adc,raw_hx1,raw_hx2,raw_enc_gear,raw_enc_drum,raw_enc_lever,fault_code
+ * Architecture:
+ * - 1 kHz high-priority control/safety task (ADC1 current + E-stop + bench_safety_step).
+ * - Independent 1 kHz hardware gptimer ISR that cuts PIN_MOTOR_EN if the control task hangs (> 5 ms).
+ * - Task watchdog configured with CONFIG_ESP_TASK_WDT_PANIC=y to reset the chip on hang.
+ * - Separate low-priority logging task printing 500 Hz CSV over USB Serial/JTAG (non-blocking queue).
  *
  * IMPORTANT:
  * - A software current/temperature limit does NOT replace the 40 A fuse and hardware latching E-stop.
  * - The 1 ms over-current cut-off is a design target until measured on hardware.
  */
+#include <fcntl.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "bench_safety.h"
+#include "bench_sensors.h"
 #include "driver/gpio.h"
+#include "driver/gptimer.h"
 #include "driver/i2c.h"
 #include "driver/ledc.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_rom_sys.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 /* Pinout verified against ESP32-S3-WROOM-1 N16R8 datasheet:
@@ -35,7 +42,7 @@
 #define PIN_RPWM           GPIO_NUM_7
 #define PIN_LPWM           GPIO_NUM_8
 #define PIN_MOTOR_EN       GPIO_NUM_9     /* external 10 kOhm pull-down keeps motor OFF at boot */
-#define PIN_ESTOP_IN       GPIO_NUM_10    /* active-low NC E-stop sense with pull-up */
+#define PIN_ESTOP_IN       GPIO_NUM_10    /* NC contact to GND with pull-up: LOW = OK, HIGH = STOP */
 
 #define PIN_I2C0_SDA       GPIO_NUM_11    /* AS5600 #1: gear output */
 #define PIN_I2C0_SCL       GPIO_NUM_12
@@ -53,24 +60,6 @@
 
 #define AS5600_ADDR        0x36
 #define AS5600_RAW_ANGLE   0x0C
-#define TICK_PERIOD_US     2000ULL        /* 500 Hz */
-
-typedef struct {
-    float acs_zero_adc;
-    float acs_a_per_count;
-    float vbus_v_per_count;
-    float hx1_offset;
-    float hx1_n_per_count;
-    float hx2_offset;
-    float hx2_n_per_count;
-} bench_cal_t;
-
-typedef struct {
-    bool initialized;
-    uint16_t last_raw;
-    int32_t turns;
-    double rad;
-} unwrap_state_t;
 
 static bench_cal_t g_cal = {
     .acs_zero_adc = 2048.0f,
@@ -80,36 +69,96 @@ static bench_cal_t g_cal = {
     .hx1_n_per_count = 0.001f,
     .hx2_offset = 0.0f,
     .hx2_n_per_count = 0.001f,
+    .analog_adc_min = 410.0f,
+    .analog_adc_max = 3685.0f,
 };
 
 static bench_safety_state_t g_safety;
 static adc_oneshot_unit_handle_t g_adc1;
-static unwrap_state_t g_unwrap_gear, g_unwrap_drum, g_unwrap_lever;
+static QueueHandle_t g_log_queue;
+static portMUX_TYPE g_ow_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static volatile int64_t g_last_control_us = 0;
+static volatile bool g_hw_watchdog_tripped = false;
+
+static bench_unwrap_t g_unwrap_gear, g_unwrap_drum, g_unwrap_lever;
 static int32_t g_last_hx1 = 0, g_last_hx2 = 0;
 static float g_last_f1 = 0.0f, g_last_f2 = 0.0f;
-static float g_last_temp_can = 25.0f, g_last_temp_gear = 25.0f;
-static bool g_temp_can_valid = true;
+static bool g_f1_valid = false, g_f2_valid = false;
+static float g_last_temp_can = NAN, g_last_temp_gear = NAN;
+static bool g_temp_can_valid = false, g_temp_gear_valid = false;
 
-static double unwrap_as5600(unwrap_state_t *u, uint16_t raw12) {
-    raw12 &= 0x0FFF;
-    if (!u->initialized) {
-        u->initialized = true;
-        u->last_raw = raw12;
-        u->turns = 0;
-    } else {
-        int32_t diff = (int32_t)raw12 - (int32_t)u->last_raw;
-        if (diff > 2048) u->turns--;
-        else if (diff < -2048) u->turns++;
-        u->last_raw = raw12;
-    }
-    u->rad = ((double)u->turns * 4096.0 + (double)raw12) * (2.0 * M_PI / 4096.0);
-    return u->rad;
+/* ------------------------------------------------------------------ 1-Wire DS18B20 driver */
+
+static bool ow_reset(gpio_num_t pin) {
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT_OD);
+    gpio_set_level(pin, 0);
+    esp_rom_delay_us(480);
+    portENTER_CRITICAL(&g_ow_mux);
+    gpio_set_level(pin, 1);
+    esp_rom_delay_us(70);
+    int presence = gpio_get_level(pin);
+    portEXIT_CRITICAL(&g_ow_mux);
+    esp_rom_delay_us(410);
+    return presence == 0;
 }
+
+static void ow_write_byte(gpio_num_t pin, uint8_t b) {
+    for (int i = 0; i < 8; i++) {
+        portENTER_CRITICAL(&g_ow_mux);
+        gpio_set_level(pin, 0);
+        if (b & 1U) {
+            esp_rom_delay_us(6);
+            gpio_set_level(pin, 1);
+            portEXIT_CRITICAL(&g_ow_mux);
+            esp_rom_delay_us(64);
+        } else {
+            esp_rom_delay_us(60);
+            gpio_set_level(pin, 1);
+            portEXIT_CRITICAL(&g_ow_mux);
+            esp_rom_delay_us(10);
+        }
+        b >>= 1;
+    }
+}
+
+static uint8_t ow_read_byte(gpio_num_t pin) {
+    uint8_t b = 0;
+    for (int i = 0; i < 8; i++) {
+        portENTER_CRITICAL(&g_ow_mux);
+        gpio_set_level(pin, 0);
+        esp_rom_delay_us(3);
+        gpio_set_level(pin, 1);
+        esp_rom_delay_us(10);
+        int bit = gpio_get_level(pin);
+        portEXIT_CRITICAL(&g_ow_mux);
+        esp_rom_delay_us(53);
+        if (bit) b |= (uint8_t)(1U << i);
+    }
+    return b;
+}
+
+static void ds18b20_start_convert(gpio_num_t pin) {
+    if (!ow_reset(pin)) return;
+    ow_write_byte(pin, 0xCC); /* SKIP ROM */
+    ow_write_byte(pin, 0x44); /* CONVERT T */
+}
+
+static bool ds18b20_read_temp(gpio_num_t pin, float *out_c) {
+    if (!ow_reset(pin)) return false;
+    ow_write_byte(pin, 0xCC); /* SKIP ROM */
+    ow_write_byte(pin, 0xBE); /* READ SCRATCHPAD */
+    uint8_t sp[9];
+    for (int i = 0; i < 9; i++) sp[i] = ow_read_byte(pin);
+    return bench_ds18b20_parse(sp, out_c);
+}
+
+/* ------------------------------------------------------------------ I2C & HX711 */
 
 static bool read_as5600_i2c(i2c_port_t port, uint16_t *out_raw) {
     uint8_t reg = AS5600_RAW_ANGLE;
     uint8_t buf[2] = {0, 0};
-    if (i2c_master_write_read_device(port, AS5600_ADDR, &reg, 1, buf, 2, pdMS_TO_TICKS(2)) != ESP_OK) {
+    if (i2c_master_write_read_device(port, AS5600_ADDR, &reg, 1, buf, 2, pdMS_TO_TICKS(1)) != ESP_OK) {
         return false;
     }
     *out_raw = ((uint16_t)(buf[0] & 0x0F) << 8) | buf[1];
@@ -126,7 +175,6 @@ static bool read_hx711_nonblocking(gpio_num_t dout, gpio_num_t sck, int32_t *out
         gpio_set_level(sck, 0);
         esp_rom_delay_us(1);
     }
-    /* 25th pulse selects Channel A, gain 128 */
     gpio_set_level(sck, 1);
     esp_rom_delay_us(1);
     gpio_set_level(sck, 0);
@@ -136,7 +184,7 @@ static bool read_hx711_nonblocking(gpio_num_t dout, gpio_num_t sck, int32_t *out
 }
 
 static void apply_motor_output(bool enable, float duty) {
-    if (!enable || fabsf(duty) < 1e-4f) {
+    if (!enable || g_hw_watchdog_tripped || !isfinite(duty) || fabsf(duty) < 1e-4f) {
         gpio_set_level(PIN_MOTOR_EN, 0);
         ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, 0);
         ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
@@ -159,25 +207,158 @@ static void apply_motor_output(bool enable, float duty) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
-static void handle_serial_line(const char *line, uint64_t now_us, bool *hb_seen) {
-    if (strncmp(line, "HB", 2) == 0) {
-        *hb_seen = true;
-    } else if (strncmp(line, "STOP", 4) == 0) {
-        bench_safety_disarm(&g_safety);
-    } else if (strncmp(line, "DUTY ", 5) == 0) {
-        float d = strtof(line + 5, NULL);
-        bench_safety_set_command(&g_safety, BENCH_MODE_DUTY, d, g_safety.cfg.max_current_a, now_us);
-    } else if (strncmp(line, "ILIM ", 5) == 0) {
-        float duty = 0.0f, ilim = 0.0f;
-        if (sscanf(line + 5, "%f %f", &duty, &ilim) == 2) {
-            bench_safety_set_command(&g_safety, BENCH_MODE_CURRENT_LIMIT, duty, ilim, now_us);
+/* ------------------------------------------------------------------ Independent hardware timer ISR */
+
+static bool IRAM_ATTR hw_guard_isr(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *user_ctx) {
+    (void)timer;
+    (void)edata;
+    (void)user_ctx;
+    int64_t now = esp_timer_get_time();
+    if (now - g_last_control_us > 5000) {
+        g_hw_watchdog_tripped = true;
+        gpio_set_level(PIN_MOTOR_EN, 0);
+    }
+    return false;
+}
+
+static void log_task(void *arg) {
+    (void)arg;
+    printf("t_s,v_bus_v,duty,i_a,enc_motor_rad,enc_gear_rad,enc_drum_rad,enc_lever_rad,"
+           "f1_n,f2_n,temp_can_c,temp_gear_c,raw_i_adc,raw_hx1,raw_hx2,raw_enc_gear,raw_enc_drum,raw_enc_lever,fault_code\n");
+    bench_log_row_t row;
+    char line[320];
+    while (1) {
+        if (xQueueReceive(g_log_queue, &row, portMAX_DELAY) == pdTRUE) {
+            int n = bench_format_csv_row(line, sizeof(line), &row);
+            if (n > 0) fwrite(line, 1, (size_t)n, stdout);
         }
-    } else if (strncmp(line, "RAMP ", 5) == 0) {
-        float target_i = strtof(line + 5, NULL);
-        bench_safety_set_command(&g_safety, BENCH_MODE_RAMP, 1.0f, target_i, now_us);
-    } else if (strncmp(line, "RATE ", 5) == 0) {
-        int sps = atoi(line + 5);
-        gpio_set_level(PIN_HX_RATE, sps >= 80 ? 1 : 0);
+    }
+}
+
+static void control_task(void *arg) {
+    (void)arg;
+    esp_task_wdt_add(NULL);
+    uint64_t t0_us = (uint64_t)esp_timer_get_time();
+    g_last_control_us = (int64_t)t0_us;
+
+    bench_safety_config_t scfg = bench_safety_default_config();
+    bench_safety_init(&g_safety, &scfg, t0_us);
+
+    ds18b20_start_convert(PIN_TEMP_CAN_DQ);
+    ds18b20_start_convert(PIN_TEMP_GEAR_DQ);
+    uint64_t last_temp_req_us = t0_us;
+
+    char cmd_buf[160];
+    size_t cmd_len = 0;
+    uint32_t tick_count = 0;
+    TickType_t last_wake = xTaskGetTickCount();
+
+    while (1) {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1)); /* 1 kHz */
+        esp_task_wdt_reset();
+        uint64_t now_us = (uint64_t)esp_timer_get_time();
+        g_last_control_us = (int64_t)now_us;
+        tick_count++;
+
+        bool hb_seen = false;
+        char c;
+        while (read(STDIN_FILENO, &c, 1) == 1) {
+            if (c == '\n' || c == '\r') {
+                if (cmd_len > 0) {
+                    cmd_buf[cmd_len] = '\0';
+                    int hx_sps = 0;
+                    bench_parse_and_apply_command(cmd_buf, &g_safety, &g_cal, now_us, &hb_seen, &hx_sps);
+                    if (hx_sps > 0) gpio_set_level(PIN_HX_RATE, hx_sps >= 80 ? 1 : 0);
+                    cmd_len = 0;
+                }
+            } else if (cmd_len + 1 < sizeof(cmd_buf)) {
+                cmd_buf[cmd_len++] = c;
+            }
+        }
+
+        int raw_i = 0, raw_vbus = 0, raw_enc3 = 0;
+        bool i_ok = (adc_oneshot_read(g_adc1, PIN_ADC_CURRENT, &raw_i) == ESP_OK);
+        bool v_ok = (adc_oneshot_read(g_adc1, PIN_ADC_VBUS, &raw_vbus) == ESP_OK);
+        bool e3_ok = (adc_oneshot_read(g_adc1, PIN_ADC_ENC3_AN, &raw_enc3) == ESP_OK);
+        float i_a = ((float)raw_i - g_cal.acs_zero_adc) * g_cal.acs_a_per_count;
+        float v_bus = (float)raw_vbus * g_cal.vbus_v_per_count;
+
+        bool temp_updated = false;
+        if (now_us - last_temp_req_us >= 1000000ULL) {
+            float tc = NAN, tg = NAN;
+            g_temp_can_valid = ds18b20_read_temp(PIN_TEMP_CAN_DQ, &tc);
+            if (g_temp_can_valid) g_last_temp_can = tc;
+            g_temp_gear_valid = ds18b20_read_temp(PIN_TEMP_GEAR_DQ, &tg);
+            if (g_temp_gear_valid) g_last_temp_gear = tg;
+            ds18b20_start_convert(PIN_TEMP_CAN_DQ);
+            ds18b20_start_convert(PIN_TEMP_GEAR_DQ);
+            last_temp_req_us = now_us;
+            temp_updated = true;
+        }
+
+        bench_sensor_input_t sin = {
+            .now_us = now_us,
+            .estop_asserted = bench_estop_is_tripped(gpio_get_level(PIN_ESTOP_IN)),
+            .usb_heartbeat_seen = hb_seen,
+            .i_a = i_a,
+            .raw_i_adc = raw_i,
+            .current_valid = i_ok,
+            .temp_can_c = g_last_temp_can,
+            .temp_valid = g_temp_can_valid,
+            .temp_updated = temp_updated,
+        };
+        bench_safety_step(&g_safety, &sin);
+        apply_motor_output(g_safety.motor_enable, g_safety.out_duty);
+
+        /* Log at 500 Hz (every 2nd 1 kHz tick) without blocking */
+        if ((tick_count & 1U) == 0U) {
+            uint16_t raw_gear = 0, raw_drum = 0;
+            bool gear_ok = read_as5600_i2c(I2C_NUM_0, &raw_gear);
+            bool drum_ok = read_as5600_i2c(I2C_NUM_1, &raw_drum);
+            if (gear_ok) bench_unwrap_i2c12(&g_unwrap_gear, raw_gear);
+            if (drum_ok) bench_unwrap_i2c12(&g_unwrap_drum, raw_drum);
+            if (e3_ok) bench_unwrap_analog(&g_unwrap_lever, raw_enc3, g_cal.analog_adc_min, g_cal.analog_adc_max);
+
+            if (read_hx711_nonblocking(PIN_HX1_DOUT, PIN_HX1_SCK, &g_last_hx1)) {
+                g_last_f1 = ((float)g_last_hx1 - g_cal.hx1_offset) * g_cal.hx1_n_per_count;
+                g_f1_valid = true;
+            }
+            if (read_hx711_nonblocking(PIN_HX2_DOUT, PIN_HX2_SCK, &g_last_hx2)) {
+                g_last_f2 = ((float)g_last_hx2 - g_cal.hx2_offset) * g_cal.hx2_n_per_count;
+                g_f2_valid = true;
+            }
+
+            bench_log_row_t row = {
+                .t_s = (double)(now_us - t0_us) * 1e-6,
+                .v_bus_v = v_bus,
+                .vbus_valid = v_ok,
+                .duty = g_safety.out_duty,
+                .i_a = i_a,
+                .i_valid = i_ok,
+                .enc_gear_rad = g_unwrap_gear.rad,
+                .gear_valid = gear_ok,
+                .enc_drum_rad = g_unwrap_drum.rad,
+                .drum_valid = drum_ok,
+                .enc_lever_rad = g_unwrap_lever.rad,
+                .lever_valid = e3_ok,
+                .f1_n = g_last_f1,
+                .f1_valid = g_f1_valid,
+                .f2_n = g_last_f2,
+                .f2_valid = g_f2_valid,
+                .temp_can_c = g_last_temp_can,
+                .temp_can_valid = g_temp_can_valid,
+                .temp_gear_c = g_last_temp_gear,
+                .temp_gear_valid = g_temp_gear_valid,
+                .raw_i_adc = raw_i,
+                .raw_hx1 = g_last_hx1,
+                .raw_hx2 = g_last_hx2,
+                .raw_enc_gear = raw_gear,
+                .raw_enc_drum = raw_drum,
+                .raw_enc_lever = raw_enc3,
+                .fault = g_safety.fault,
+            };
+            xQueueSend(g_log_queue, &row, 0);
+        }
     }
 }
 
@@ -187,7 +368,12 @@ void app_main(void) {
     gpio_set_direction(PIN_ESTOP_IN, GPIO_MODE_INPUT);
     gpio_set_pull_mode(PIN_ESTOP_IN, GPIO_PULLUP_ONLY);
     gpio_set_direction(PIN_HX_RATE, GPIO_MODE_OUTPUT);
-    gpio_set_level(PIN_HX_RATE, 1); /* default 80 SPS */
+    gpio_set_level(PIN_HX_RATE, 1);
+
+    gpio_set_pull_mode(PIN_TEMP_CAN_DQ, GPIO_PULLUP_ONLY);
+    gpio_set_pull_mode(PIN_TEMP_GEAR_DQ, GPIO_PULLUP_ONLY);
+
+    fcntl(STDIN_FILENO, F_SETFL, fcntl(STDIN_FILENO, F_GETFL, 0) | O_NONBLOCK);
 
     ledc_timer_config_t tcfg = {
         .speed_mode = LEDC_LOW_SPEED_MODE,
@@ -218,78 +404,18 @@ void app_main(void) {
     i2c_param_config(I2C_NUM_1, &i2c1);
     i2c_driver_install(I2C_NUM_1, I2C_MODE_MASTER, 0, 0, 0);
 
-    esp_task_wdt_add(NULL);
-    uint64_t t0_us = (uint64_t)esp_timer_get_time();
-    bench_safety_config_t scfg = bench_safety_default_config();
-    bench_safety_init(&g_safety, &scfg, t0_us);
+    g_log_queue = xQueueCreate(64, sizeof(bench_log_row_t));
 
-    printf("t_s,v_bus_v,duty,i_a,enc_motor_rad,enc_gear_rad,enc_drum_rad,enc_lever_rad,"
-           "f1_n,f2_n,temp_can_c,temp_gear_c,raw_i_adc,raw_hx1,raw_hx2,raw_enc_gear,raw_enc_drum,raw_enc_lever,fault_code\n");
+    gptimer_handle_t gpt = NULL;
+    gptimer_config_t gt_cfg = {.clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP, .resolution_hz = 1000000};
+    gptimer_new_timer(&gt_cfg, &gpt);
+    gptimer_event_callbacks_t cbs = {.on_alarm = hw_guard_isr};
+    gptimer_register_event_callbacks(gpt, &cbs, NULL);
+    gptimer_alarm_config_t al = {.alarm_count = 1000, .reload_count = 0, .flags.auto_reload_on_alarm = true};
+    gptimer_set_alarm_action(gpt, &al);
+    gptimer_enable(gpt);
+    gptimer_start(gpt);
 
-    char cmd_buf[128];
-    size_t cmd_len = 0;
-    uint64_t next_tick_us = t0_us;
-
-    while (1) {
-        esp_task_wdt_reset();
-        uint64_t now_us = (uint64_t)esp_timer_get_time();
-        bool hb_seen = false;
-        int ch;
-        while ((ch = getchar()) != EOF) {
-            if (ch == '\n' || ch == '\r') {
-                if (cmd_len > 0) {
-                    cmd_buf[cmd_len] = '\0';
-                    handle_serial_line(cmd_buf, now_us, &hb_seen);
-                    cmd_len = 0;
-                }
-            } else if (cmd_len + 1 < sizeof(cmd_buf)) {
-                cmd_buf[cmd_len++] = (char)ch;
-            }
-        }
-
-        int raw_i = 0, raw_vbus = 0, raw_enc3 = 0;
-        bool i_ok = (adc_oneshot_read(g_adc1, PIN_ADC_CURRENT, &raw_i) == ESP_OK);
-        adc_oneshot_read(g_adc1, PIN_ADC_VBUS, &raw_vbus);
-        adc_oneshot_read(g_adc1, PIN_ADC_ENC3_AN, &raw_enc3);
-        float i_a = ((float)raw_i - g_cal.acs_zero_adc) * g_cal.acs_a_per_count;
-        float v_bus = (float)raw_vbus * g_cal.vbus_v_per_count;
-
-        uint16_t raw_gear = 0, raw_drum = 0;
-        if (read_as5600_i2c(I2C_NUM_0, &raw_gear)) unwrap_as5600(&g_unwrap_gear, raw_gear);
-        if (read_as5600_i2c(I2C_NUM_1, &raw_drum)) unwrap_as5600(&g_unwrap_drum, raw_drum);
-        unwrap_as5600(&g_unwrap_lever, (uint16_t)raw_enc3);
-
-        if (read_hx711_nonblocking(PIN_HX1_DOUT, PIN_HX1_SCK, &g_last_hx1)) {
-            g_last_f1 = ((float)g_last_hx1 - g_cal.hx1_offset) * g_cal.hx1_n_per_count;
-        }
-        if (read_hx711_nonblocking(PIN_HX2_DOUT, PIN_HX2_SCK, &g_last_hx2)) {
-            g_last_f2 = ((float)g_last_hx2 - g_cal.hx2_offset) * g_cal.hx2_n_per_count;
-        }
-
-        bench_sensor_input_t sin = {
-            .now_us = now_us,
-            .estop_asserted = (gpio_get_level(PIN_ESTOP_IN) == 0),
-            .usb_heartbeat_seen = hb_seen,
-            .i_a = i_a,
-            .raw_i_adc = raw_i,
-            .current_valid = i_ok,
-            .temp_can_c = g_last_temp_can,
-            .temp_valid = g_temp_can_valid,
-            .temp_updated = true,
-        };
-        bench_safety_step(&g_safety, &sin);
-        apply_motor_output(g_safety.motor_enable, g_safety.out_duty);
-
-        double t_s = (double)(now_us - t0_us) * 1e-6;
-        printf("%.4f,%.3f,%.4f,%.3f,,%.5f,%.5f,%.5f,%.3f,%.3f,%.2f,%.2f,%d,%ld,%ld,%u,%u,%d,%d\n",
-               t_s, v_bus, g_safety.out_duty, i_a,
-               g_unwrap_gear.rad, g_unwrap_drum.rad, g_unwrap_lever.rad,
-               g_last_f1, g_last_f2, g_last_temp_can, g_last_temp_gear,
-               raw_i, (long)g_last_hx1, (long)g_last_hx2,
-               raw_gear, raw_drum, raw_enc3, (int)g_safety.fault);
-
-        next_tick_us += TICK_PERIOD_US;
-        int64_t sleep_us = (int64_t)next_tick_us - (int64_t)esp_timer_get_time();
-        if (sleep_us > 1000) vTaskDelay(pdMS_TO_TICKS(sleep_us / 1000));
-    }
+    xTaskCreatePinnedToCore(log_task, "bench_log", 4096, NULL, 2, NULL, 0);
+    xTaskCreatePinnedToCore(control_task, "bench_ctrl", 4096, NULL, 10, NULL, 1);
 }

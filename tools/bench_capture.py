@@ -15,10 +15,10 @@ import argparse
 import csv
 import datetime as dt
 import glob
-import io
 import json
 import os
 import sys
+import time
 from typing import Any, Iterable
 
 import numpy as np
@@ -73,30 +73,30 @@ def next_run_paths(out_dir: str, test: str, date_str: str | None = None) -> tupl
 def build_sidecar(
     test: str,
     date_iso: str | None = None,
-    operator: str = "",
-    room_c: float = 25.0,
-    driver: str = "BTS7960",
-    calibration: str = "",
+    operator: str | None = None,
+    room_c: float | None = None,
+    driver: str | None = None,
+    calibration: str | None = None,
     geometry: dict[str, Any] | None = None,
     load: dict[str, Any] | None = None,
     setting: dict[str, Any] | None = None,
     notes: str = "",
 ) -> dict[str, Any]:
-    """Build a complete docs/53 .json sidecar including terminals, fan, cycle, and mark_slip_mm."""
+    """Build a docs/53 .json sidecar without inventing unentered geometry/room defaults."""
     geom = {
-        "lever_line_mm": 150.0,
-        "lever_plate_mm": 300.0,
-        "drum_r_mm": 15.0,
-        "ratio": 40.0,
-        "line_len_m": 1.0,
-        "wrap_deg": 90.0,
-        "guide": "alumina",
+        "lever_line_mm": None,
+        "lever_plate_mm": None,
+        "drum_r_mm": None,
+        "ratio": None,
+        "line_len_m": None,
+        "wrap_deg": None,
+        "guide": None,
     }
     if geometry:
         geom.update({k: v for k, v in geometry.items() if v is not None})
     sett: dict[str, Any] = {
         "preload": None,
-        "current_limit_a": 30.0,
+        "current_limit_a": None,
         "terminals": None,
         "fan": False,
         "cycle": None,
@@ -108,11 +108,11 @@ def build_sidecar(
         "test": test,
         "date": date_iso or dt.date.today().isoformat(),
         "operator": operator,
-        "room_c": float(room_c),
+        "room_c": float(room_c) if room_c is not None else None,
         "driver": driver,
         "calibration": calibration,
         "geometry": geom,
-        "load": load or {"plates": 0, "grams": 0},
+        "load": load,
         "setting": sett,
         "notes": notes,
     }
@@ -151,6 +151,60 @@ def capture_lines(
     return csv_path, json_path, written
 
 
+def format_cal_command(cal: dict[str, Any]) -> str:
+    """Format a CAL command from a T0 calibration JSON for the firmware."""
+    acs = cal["acs758"]
+    lc1 = cal.get("load_cell_1") or cal["load_cell"]
+    lc2 = cal.get("load_cell_2") or lc1
+    vbus_scale = cal.get("vbus_v_per_count", 0.0044)
+    return (
+        f"CAL {acs['zero_adc']:.6g} {acs['a_per_count']:.6g} {vbus_scale:.6g} "
+        f"{lc1['offset_counts']:.6g} {lc1['n_per_count']:.6g} "
+        f"{lc2['offset_counts']:.6g} {lc2['n_per_count']:.6g}"
+    )
+
+
+def capture_serial(
+    ser: Any,
+    out_dir: str,
+    sidecar: dict[str, Any],
+    cal: dict[str, Any] | None = None,
+    cmd: str | None = None,
+    duration_s: float = 10.0,
+    hb_interval_s: float = 0.25,
+    date_str: str | None = None,
+) -> tuple[str, str, int]:
+    """Drive a serial connection (real or mock) with periodic HB, optional CAL/cmd, and STOP on exit."""
+    captured: list[str] = []
+    start = time.monotonic()
+    last_hb = start - hb_interval_s
+    try:
+        if cal is not None:
+            ser.write((format_cal_command(cal) + "\n").encode("ascii"))
+        if cmd:
+            ser.write((cmd.strip() + "\n").encode("ascii"))
+        while True:
+            now = time.monotonic()
+            if duration_s > 0 and (now - start) >= duration_s:
+                break
+            if now - last_hb >= hb_interval_s:
+                ser.write(b"HB\n")
+                last_hb = now
+            raw = ser.readline()
+            if not raw:
+                if hasattr(ser, "eof") and ser.eof:
+                    break
+                continue
+            line = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            captured.append(line)
+    finally:
+        try:
+            ser.write(b"STOP\n")
+        except Exception:
+            pass
+    return capture_lines(captured, out_dir, sidecar, date_str=date_str)
+
+
 def t0_calibrate_load_cell(raw_counts: list[float], known_masses_kg: list[float]) -> dict[str, float]:
     """Fit linear load cell calibration F_n = (raw - offset) * n_per_count."""
     if len(raw_counts) < 2 or len(raw_counts) != len(known_masses_kg):
@@ -177,6 +231,16 @@ def t0_calibrate_current(raw_adc: list[float], multimeter_amps: list[float]) -> 
     return {"zero_adc": float(zero_adc), "a_per_count": float(slope)}
 
 
+def _prompt_float(label: str) -> float | None:
+    s = input(f"{label} (blank for null): ").strip()
+    return float(s) if s else None
+
+
+def _prompt_str(label: str) -> str | None:
+    s = input(f"{label} (blank for null): ").strip()
+    return s or None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Capture bench logs or run T0 calibration")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -187,14 +251,23 @@ def main(argv: list[str] | None = None) -> int:
     cap.add_argument("--input", help="Read CSV lines from a local file instead of serial")
     cap.add_argument("--out-dir", default=os.path.join(ROOT, "bench", "logs"))
     cap.add_argument("--test", required=True)
-    cap.add_argument("--room-c", type=float, default=25.0)
-    cap.add_argument("--driver", default="BTS7960", choices=["BTS7960", "VNH5019"])
-    cap.add_argument("--calibration", default="")
+    cap.add_argument("--room-c", type=float, default=None)
+    cap.add_argument("--driver", default=None, choices=["BTS7960", "VNH5019"])
+    cap.add_argument("--calibration", default=None)
+    cap.add_argument("--cal-file", help="T0 calibration JSON to upload before driving")
+    cap.add_argument("--drive-cmd", help="Drive command to send (e.g. 'DUTY 0.4' or 'RAMP 25')")
+    cap.add_argument("--duration", type=float, default=10.0)
     cap.add_argument("--terminals", choices=["open", "shorted"], default=None)
     cap.add_argument("--fan", action="store_true")
     cap.add_argument("--cycle", type=int, default=None)
-    cap.add_argument("--guide", default="alumina")
-    cap.add_argument("--wrap-deg", type=float, default=90.0)
+    cap.add_argument("--lever-line-mm", type=float, default=None)
+    cap.add_argument("--lever-plate-mm", type=float, default=None)
+    cap.add_argument("--drum-r-mm", type=float, default=None)
+    cap.add_argument("--ratio", type=float, default=None)
+    cap.add_argument("--line-len-m", type=float, default=None)
+    cap.add_argument("--guide", default=None)
+    cap.add_argument("--wrap-deg", type=float, default=None)
+    cap.add_argument("--prompt", action="store_true", help="Prompt interactively for missing sidecar metadata")
     cap.add_argument("--notes", default="")
 
     t0p = sub.add_parser("t0", help="Compute T0 load cell and ACS758 calibrations")
@@ -217,12 +290,34 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {args.out}")
         return 0
 
+    room_c = args.room_c
+    lever_line_mm = args.lever_line_mm
+    drum_r_mm = args.drum_r_mm
+    guide = args.guide
+    if args.prompt:
+        if room_c is None:
+            room_c = _prompt_float("Room temp C")
+        if lever_line_mm is None:
+            lever_line_mm = _prompt_float("Lever line arm mm")
+        if drum_r_mm is None:
+            drum_r_mm = _prompt_float("Drum radius mm")
+        if guide is None:
+            guide = _prompt_str("Guide surface")
+
     sidecar = build_sidecar(
         test=args.test,
-        room_c=args.room_c,
+        room_c=room_c,
         driver=args.driver,
         calibration=args.calibration,
-        geometry={"guide": args.guide, "wrap_deg": args.wrap_deg},
+        geometry={
+            "lever_line_mm": lever_line_mm,
+            "lever_plate_mm": args.lever_plate_mm,
+            "drum_r_mm": drum_r_mm,
+            "ratio": args.ratio,
+            "line_len_m": args.line_len_m,
+            "guide": guide,
+            "wrap_deg": args.wrap_deg,
+        },
         setting={
             "terminals": args.terminals,
             "fan": args.fan,
@@ -239,10 +334,16 @@ def main(argv: list[str] | None = None) -> int:
         except ImportError as exc:
             print(f"pyserial required for --port capture: {exc}", file=sys.stderr)
             return 1
-        with serial.Serial(args.port, args.baud, timeout=0.5) as ser:
-            ser.write(b"HB\n")
-            lines = (io.TextIOWrapper(ser, encoding="utf-8", errors="replace"))
-            csv_p, json_p, n = capture_lines(lines, args.out_dir, sidecar)
+        cal_obj = json.load(open(args.cal_file)) if args.cal_file else None
+        with serial.Serial(args.port, args.baud, timeout=0.2) as ser:
+            csv_p, json_p, n = capture_serial(
+                ser,
+                args.out_dir,
+                sidecar,
+                cal=cal_obj,
+                cmd=args.drive_cmd,
+                duration_s=args.duration,
+            )
     else:
         print("Specify --input or --port", file=sys.stderr)
         return 1

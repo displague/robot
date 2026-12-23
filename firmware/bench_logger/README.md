@@ -1,6 +1,5 @@
-# NOT SAFE TO FLASH — ESP32-S3 Bench Logger and Drive Firmware (WIP, docs/53, D-021)
+# ESP32-S3 Bench Logger and Drive Firmware (docs/53, D-021)
 
-> **NOT SAFE TO FLASH:** This firmware has known safety gaps under active remediation (including DS18B20 temperature reading, E-stop polarity, hardware timer/watchdog shutdown, command validation, current-limit/I^2t logic, calibration gating, and ESP-IDF compilation). Do not flash onto hardware.
 > **Safety notice:** A software current or temperature limit does **not** replace the 40 A fuse and the hardware latching E-stop in series with the 12 V 200 A relay coil. The 1 ms over-current cut-off is a **design target** until measured on hardware; it has not been tested on a physical board.
 
 ## Pinout (ESP32-S3-DevKitC-1 N16R8)
@@ -16,7 +15,7 @@ Pin assignments follow the [ESP32-S3-WROOM-1 & WROOM-1U Datasheet](https://www.e
 | `BTS_RPWM` | `GPIO 7` | LEDC CH0 | 20 kHz forward PWM |
 | `BTS_LPWM` | `GPIO 8` | LEDC CH1 | 20 kHz reverse PWM |
 | `BTS_EN` | `GPIO 9` | GPIO OUT | `R_EN` + `L_EN`; external 10 kΩ pull-down keeps motor OFF at boot |
-| `ESTOP_IN` | `GPIO 10` | GPIO IN | Active-low NC E-stop sense (pull-up) |
+| `ESTOP_IN` | `GPIO 10` | GPIO IN | NC contact to GND with pull-up: LOW = OK, HIGH (pressed or cut wire) = STOP |
 | `I2C0_SDA` / `SCL` | `GPIO 11` / `12` | I2C_NUM_0 | AS5600 #1 (gear output), 400 kHz, 4.7 kΩ pull-ups |
 | `I2C1_SDA` / `SCL` | `GPIO 13` / `14` | I2C_NUM_1 | AS5600 #2 (drum), 400 kHz, 4.7 kΩ pull-ups |
 | `HX1_DOUT` / `SCK` | `GPIO 15` / `16` | GPIO | Load cell #1 |
@@ -25,14 +24,15 @@ Pin assignments follow the [ESP32-S3-WROOM-1 & WROOM-1U Datasheet](https://www.e
 | `TEMP_CAN_DQ` | `GPIO 38` | 1-Wire | DS18B20 motor can probe (4.7 kΩ pull-up) |
 | `TEMP_GEAR_DQ` | `GPIO 39` | 1-Wire | DS18B20 gearbox ring probe (4.7 kΩ pull-up) |
 
-## Safety Module (`bench_safety.h` / `bench_safety.c`)
+## Safety Modules (`bench_safety.c` & `bench_sensors.c`)
 
-All drive limits live in the pure C99 module `bench_safety.c` (compiled and tested on the host with `gcc` via `tests/test_bench_logger.py`):
-- **Motor OFF at boot and reset:** `armed = false`, `motor_enable = false`, `out_duty = 0.0`.
-- **Fail-safe on watchdog, lost USB heartbeat, E-stop, or sensor faults:** trips `fault` and cuts `motor_enable = false`, `out_duty = 0.0` on missing/NaN/out-of-range/stuck current sensor, missing/out-of-range/stale temperature sensor, watchdog timeout, or lost USB heartbeat.
-- **Hard limits (D-021, docs/53):** instantaneous cut-off above `max_current_a`, max `2 s` above `15 A`, and thermal stop at `80 C` on `temp_can_c`.
+All drive limits and sensor/command wiring live in pure C99 (`bench_safety.c`, `bench_sensors.c`), compiled and tested on the host with `gcc` via `tests/test_bench_logger.py`:
+- **Motor OFF at boot, reset, and uncalibrated:** `armed = false`, `calibrated = false`, `motor_enable = false`, `out_duty = 0.0`. Refuses to arm until `CAL ...` is loaded.
+- **Independent hardware timer + panic watchdog:** a 1 kHz `gptimer` ISR cuts `PIN_MOTOR_EN` if the 1 kHz control task stalls (> 5 ms), and `sdkconfig.defaults` enables `CONFIG_ESP_TASK_WDT_PANIC=y` and `CONFIG_FREERTOS_HZ=1000`. CSV printing runs in a separate low-priority logging task via a non-blocking queue.
+- **Fail-safe sensors & commands:** DS18B20 1-Wire reads check CRC-8 and start invalid; failed encoder/temp reads emit empty CSV cells; `DUTY`/`ILIM`/`RAMP` reject `nan`/`inf`/malformed text; E-stop NC-to-GND fails safe on cut wire; current-limit mode starts at 0 duty, never exceeds requested duty, and faults on near-zero current while driven.
+- **Hard limits (D-021, docs/53):** instantaneous cut-off above `max_current_a`, max `2 s` above `15 A` plus an $I^2 t$ budget with slow (1/10) cool-down, and thermal stop at `80 C` on `temp_can_c`.
 
 ## Build Status
 
-- Host safety module (`bench_safety.c`): compiled with `gcc` and unit-tested by `tests/test_bench_logger.py`.
-- ESP32-S3 target (`main/bench_logger.c`): **not compiled** here (no ESP-IDF toolchain installed). Build with ESP-IDF `idf.py set-target esp32s3 && idf.py build`.
+- Host safety & sensor modules (`bench_safety.c`, `bench_sensors.c`): compiled with `gcc -Wall -Wextra -Werror` and unit-tested by `tests/test_bench_logger.py`.
+- ESP32-S3 target (`main/bench_logger.c`): compiled with `espressif/idf:v5.4` (`idf.py set-target esp32s3 && idf.py build` -> `bench_logger.bin`, not flashed or run on hardware).
