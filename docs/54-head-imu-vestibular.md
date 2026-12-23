@@ -1,6 +1,6 @@
 ---
 title: "Head IMU vestibular channel"
-summary: "Added a head IMU (ICM-42688, head_imu site + quat/gyro/acc sensors) to export_mjcf, export_standin, sim_tendon and sensor_sweep. Exposing the channel leaves the baseline unchanged; feeding raw head-gyro rate directly into the balance loop hurts lateral wind (1/3 to 2/3 vs 3/3) and adds 18% energy during neck pitch."
+summary: "Added a head IMU (ICM-42688, head_imu site + quat/gyro/acc sensors) to export_mjcf, export_standin, sim_tendon and sensor_sweep. Exposing the channel leaves the baseline unchanged; feeding raw head-gyro rate directly into the balance loop hurts lateral wind (2/3 lc_fast and 1/3 fsr_fast vs 3/3) and adds ~22% energy during neck pitch."
 section: "Simulation, balance and walking"
 ---
 
