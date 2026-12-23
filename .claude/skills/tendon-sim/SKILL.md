@@ -68,10 +68,14 @@ temp_can_c, temp_gear_c`) with a `.json` sidecar (test, geometry, load, setting,
 `tendon_calc` or `export_mjcf` constants directly:
 
 ```bash
+python tools/bench_capture.py capture --port /dev/ttyACM0 --test T1.R
 python tools/bench_fit.py [--logs bench/logs] [--out sim/bench_fit.json]
 ROBOT_MOTORS=sim/bench_fit.json:bench ROBOT_BENCH=sim/bench_fit.json python tools/sim_tendon.py
 ```
 
+`firmware/bench_logger/` holds the ESP32-S3-DevKitC-1 N16R8 logger/drive firmware (pure C99 safety module
+`bench_safety.c` tested on the host, plus ESP-IDF `main/bench_logger.c`) and `tools/bench_capture.py` captures
+500 Hz USB-serial CSV streams and T0 calibrations into `bench/logs/<test>-<yyyymmdd>-<nn>.csv/.json`.
 `tools/bench_fit.py` turns the logs into `sim/bench_fit.json`, prints a comparison table (measured against model
 and sourced range, flagging values outside range), and writes `motors.775_PLAN40` (run as
 `ROBOT_MOTORS=sim/bench_fit.json:bench`) plus a `settings` block (`t_clutch_nm`, `stretch_at_quarter_break`,
