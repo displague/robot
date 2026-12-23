@@ -152,8 +152,8 @@ def use_motor_case(spec):
 use_motor_case(MOTOR_SET)   # at import too: export_standin and wmax_options call winch_params without build()
 HIP_ROLL_60 = True   # hip roll on the 60 mm pulley with tackle 3 (D-028, docs/15); False restores the 50 mm, tackle 2 of docs/14
 EARS = {"L": (0.075, 0.0, 0.09), "R": (-0.075, 0.0, 0.09)}   # m in the head's frame: two microphones 0.15 m apart
-HEAD_IMU_POS = (0.0, 0.0, 0.05)                            # m in the head's frame: ICM-42688 vestibular IMU (docs/42)
                                                               # (docs/42, docs/49); forward is -y, +x the robot's left
+HEAD_IMU_POS = (0.0, 0.0, 0.05)                            # m in the head's frame: ICM-42688 vestibular IMU (docs/42)
 # Eyes (docs/50): cameras fixed in the head. L and R are a pair 60 mm apart (docs/42's baseline) that see the same
 # light; C, above them, is a third eye for a different property (range, as a time-of-flight sensor gives). The
 # skeleton's eye pan and tilt joints are not built, so the gaze moves with the neck.

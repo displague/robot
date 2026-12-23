@@ -65,6 +65,7 @@ class SensedRig(st.Rig):
     def __init__(self, case, seed=0):
         self.sense = CASES[case]
         self._srng = np.random.default_rng(1000 + seed)
+        self._hrng = np.random.default_rng([seed, 54])
         super().__init__()
 
     def reset(self):
@@ -74,8 +75,8 @@ class SensedRig(st.Rig):
         c, rng = self.sense, self._srng
         a = rng.uniform(0, 2 * math.pi)
         self._bias = c["com_bias"] * np.array([math.cos(a), math.sin(a), 0.0])
-        self._hg_bias = c.get("head_gyro_bias", 0.0) * rng.standard_normal(3)
-        self._ha_bias = c.get("head_acc_bias", 0.0) * rng.standard_normal(3)
+        self._hg_bias = c.get("head_gyro_bias", 0.0) * self._hrng.standard_normal(3)
+        self._ha_bias = c.get("head_acc_bias", 0.0) * self._hrng.standard_normal(3)
         self._wander = np.zeros(3)
         self._gain = 1 + c["gain"] * rng.standard_normal((2, 4))
         self._prev_f = np.zeros((2, 4))
@@ -128,8 +129,8 @@ class SensedRig(st.Rig):
         r = np.clip(self._gain * drift * hyst * f + c["f_noise"] * rng.standard_normal(f.shape), 0, c["sat"])
         r = np.where(r < 1.0, 0.0, r)
         hq, hg, ha = super().head_imu()
-        hg_m = hg + self._hg_bias + c.get("head_gyro_noise", 0.0) * rng.standard_normal(3)
-        ha_m = ha + self._ha_bias + c.get("head_acc_noise", 0.0) * rng.standard_normal(3)
+        hg_m = hg + self._hg_bias + c.get("head_gyro_noise", 0.0) * self._hrng.standard_normal(3)
+        ha_m = ha + self._ha_bias + c.get("head_acc_noise", 0.0) * self._hrng.standard_normal(3)
         self._buf.append((d.time, com, pos, r, hq, hg_m, ha_m))
         if len(self._buf) > 64:
             self._buf.pop(0)
