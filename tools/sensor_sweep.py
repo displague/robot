@@ -23,17 +23,20 @@ CASES = {
     "truth": None,
     # load cells (HX711 + half-bridge per corner): 1 % gain, no hysteresis, 0.5 N noise
     "loadcell": dict(rate=200, delay=0.010, com_bias=0.010, com_wander=0.003, com_noise=0.0005,
-                     gain=0.01, hyst=0.0, drift=0.0, sat=400.0, f_noise=0.5),
+                     gain=0.01, hyst=0.0, drift=0.0, sat=400.0, f_noise=0.5,
+                     head_gyro_bias=0.01, head_gyro_noise=0.005, head_acc_bias=0.1, head_acc_noise=0.05),
     # FSR 402 behind a load-sharing pad, calibrated: 6 % part-to-part, 10 % hysteresis, 5 %/decade drift,
     # each corner saturating at 80 N of corner load (the pad carries the rest up to the FSR's 20 N)
     "fsr": dict(rate=200, delay=0.010, com_bias=0.010, com_wander=0.003, com_noise=0.0005,
-                gain=0.06, hyst=0.10, drift=0.05, sat=80.0, f_noise=1.0),
+                gain=0.06, hyst=0.10, drift=0.05, sat=80.0, f_noise=1.0,
+                head_gyro_bias=0.01, head_gyro_noise=0.005, head_acc_bias=0.1, head_acc_noise=0.05),
     # FSRs, worse: 15 % gain spread (uncalibrated), saturating at 50 N, 20 mm CoM bias, 20 ms delay
     "fsr_bad": dict(rate=100, delay=0.020, com_bias=0.020, com_wander=0.005, com_noise=0.001,
-                    gain=0.15, hyst=0.10, drift=0.05, sat=50.0, f_noise=2.0),
+                    gain=0.15, hyst=0.10, drift=0.05, sat=50.0, f_noise=2.0,
+                    head_gyro_bias=0.02, head_gyro_noise=0.01, head_acc_bias=0.2, head_acc_noise=0.1),
 }
 _Z = dict(rate=1000, delay=0.0, com_bias=0.0, com_wander=0.0, com_noise=0.0, gain=0.0, hyst=0.0, drift=0.0,
-          sat=1e4, f_noise=0.0)
+          sat=1e4, f_noise=0.0, head_gyro_bias=0.0, head_gyro_noise=0.0, head_acc_bias=0.0, head_acc_noise=0.0)
 CASES["ideal"] = dict(_Z)
 for k, v in dict(rate=200, delay=0.010, com_bias=0.010, com_wander=0.003, com_noise=0.0005, gain=0.06, hyst=0.10,
                  drift=0.05, sat=80.0, f_noise=1.0).items():
@@ -71,6 +74,8 @@ class SensedRig(st.Rig):
         c, rng = self.sense, self._srng
         a = rng.uniform(0, 2 * math.pi)
         self._bias = c["com_bias"] * np.array([math.cos(a), math.sin(a), 0.0])
+        self._hg_bias = c.get("head_gyro_bias", 0.0) * rng.standard_normal(3)
+        self._ha_bias = c.get("head_acc_bias", 0.0) * rng.standard_normal(3)
         self._wander = np.zeros(3)
         self._gain = 1 + c["gain"] * rng.standard_normal((2, 4))
         self._prev_f = np.zeros((2, 4))
@@ -122,7 +127,10 @@ class SensedRig(st.Rig):
         self._prev_f = f
         r = np.clip(self._gain * drift * hyst * f + c["f_noise"] * rng.standard_normal(f.shape), 0, c["sat"])
         r = np.where(r < 1.0, 0.0, r)
-        self._buf.append((d.time, com, pos, r))
+        hq, hg, ha = super().head_imu()
+        hg_m = hg + self._hg_bias + c.get("head_gyro_noise", 0.0) * rng.standard_normal(3)
+        ha_m = ha + self._ha_bias + c.get("head_acc_noise", 0.0) * rng.standard_normal(3)
+        self._buf.append((d.time, com, pos, r, hq, hg_m, ha_m))
         if len(self._buf) > 64:
             self._buf.pop(0)
         self._next = d.time + dt
@@ -140,6 +148,22 @@ class SensedRig(st.Rig):
         else:
             com = b[j][1]
         return com, b[j][2], b[j][3]
+
+    def head_imu(self):
+        if not self.sense:
+            return super().head_imu()
+        t = self.data.time - self.sense["delay"]
+        b = self._buf
+        j = len(b) - 1
+        while j > 0 and b[j][0] > t:
+            j -= 1
+        if j + 1 < len(b) and b[j + 1][0] > b[j][0]:
+            a = min(1.0, max(0.0, (t - b[j][0]) / (b[j + 1][0] - b[j][0])))
+            hg = (1 - a) * b[j][5] + a * b[j + 1][5]
+            ha = (1 - a) * b[j][6] + a * b[j + 1][6]
+        else:
+            hg, ha = b[j][5], b[j][6]
+        return b[j][4], hg, ha
 
     def step(self, record=False):
         r = super().step(record)

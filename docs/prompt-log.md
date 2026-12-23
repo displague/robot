@@ -1251,3 +1251,12 @@ Asked whether this meant restarting the runs stopped for memory, the owner chose
 - **The open RPO robot:** neither core's roots learned to stand; no difference between v10 and v09.
 - **The second-generation core** `g2-s11`: 2 of 6 on both seeds; worse than v10 on this body, not promoted.
 - All runs were serial (a stand run holds about 10 GB); nothing was reaped.
+
+---
+
+## P-081 (2026-12-23) Head IMU vestibular channel
+
+> go with 1, head-imu-vestibular-channel, in the robot workspace. Claim it, work in a .worktrees branch from latest main, record the prompt and decision as that repo asks, add tests and run its regression gates, open a DRAFT PR and report the head and measured numbers (with and without the new channel, several seeds). The repo is public: nothing private. Run heavy simulations with at most 6 workers.
+
+- Added `head_imu` site and `head_imu_quat` / `head_imu_gyro` / `head_imu_acc` sensors to `tools/export_mjcf.py` and `tools/export_standin.py`, regenerated `sim/robot.xml` and `sim/robot_standin.*`, added `Rig.head_imu()` in `tools/sim_tendon.py` and docs/26 delay/bias/noise in `tools/sensor_sweep.py`, and updated `docs/05-bom-estimate.md` to 4 ICM-42688-P units.
+- Recorded `docs/54-head-imu-vestibular.md` and `D-082` with 3-seed `sensor_sweep.py` measurements (`HEAD_IMU_GAIN = 0.0` vs `0.02`), and added `tests/test_head_imu.py`.

@@ -79,7 +79,7 @@ For the 775, `21` recommends a VNH5019-class driver (12 A / 30 A, 6.5 g) in plac
 | W-max drivers | BTS7960 43 A module (IBT-2) | 21 | $8 to $10, checked | $190 |
 | Joint angle | AS5600 module with diametric magnet | 50 | $2.70 each in 10-packs + shipping, checked | $135 to $205 |
 | Pelvis IMU | Adafruit BNO085 (#4754): fusion on the chip | 1 | $29.50, checked | $30 |
-| Torso and foot IMUs | ICM-42688-P breakout, fusion on the ESP32 | 3 | ~$8, estimate | $25 |
+| Torso, head and foot IMUs | ICM-42688-P breakout (1 head, 1 torso, 2 feet), fusion on the ESP32 | 4 | ~$8, estimate | $32 |
 | Foot load | Interlink FSR 402 under a TPU pad, 4 per foot | 8 + 2 spare | $2.99, checked | $30 |
 | Power | bucks (12 to 6 V 5 A, 12 to 5 V 3 A), current sense, 40 A fuse, E-stop, JST-XH wiring | | estimate | $60 |
 | Battery | 18 V tool battery + printed adapter + buck, or 3S4P 18650 with BMS | 1 | estimate | $60 to $90 |

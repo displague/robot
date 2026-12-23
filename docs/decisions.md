@@ -1043,3 +1043,16 @@ Alternative: let the trunk learn the body under an anchor (measured: worse for t
 network (still the baseline for this robot's own skills, D-052).
 Reverses if: body fitness inside each generation produces a trunk that a free or anchored trunk cannot match; or a
 second body shows the frozen trunk does not carry over.
+
+## D-082 (2026-12-23) Add the head IMU channel to the models and sensor sweep; keep raw head-gyro balance gain at zero
+
+Why: docs/54, docs/42 item 1. Adding `head_imu` (`head_imu_quat`, `head_imu_gyro`, `head_imu_acc`) to `export_mjcf.py`,
+`export_standin.py`, `sim_tendon.py` (`Rig.head_imu()`), `sensor_sweep.py` (with docs/26 delay, bias and noise), and
+`docs/05-bom-estimate.md` (4 ICM-42688-P breakouts) exposes the vestibular channel without moving `sim/baseline.json`.
+Feeding raw head gyro directly into the capture point (`HEAD_IMU_GAIN = 0.02`) drops `wind_left10` from 3/3 to 1/3–2/3
+across 3 seeds and adds 18% energy during `stool_look` neck pitch because head angular rate mixes neck motion with
+body fall rate.
+
+Alternative: enable `HEAD_IMU_GAIN > 0` by default (hurts lateral wind and neck-pitch energy).
+Reverses if: subtracting neck joint rates or learned sensor fusion in the sibling policy uses the head IMU to improve
+standing under head motion.

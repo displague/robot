@@ -55,6 +55,7 @@ STAND_LEAN = math.radians(-5.0)  # ankle dorsiflexion of the standing pose: puts
 # ankle rolls, and a hip-roll posture shift integrates the lateral error (a weight shift between the feet).
 CP_GAIN, CP_KI, CP_IMAX = 1.0, 0.5, 0.12   # -, 1/s, m: capture-point gain, integral on the CoM offset, clamp
 BAL_TAU = 0.03                             # s: CoM position/velocity estimate low-pass (IMU + joint sensors)
+HEAD_IMU_GAIN = 0.0                        # m/(rad/s): vestibular head-gyro contribution to capture point (docs/42)
 DOB_TAU, DOB_MAX = 0.08, 0.15              # s, m: disturbance observer (external horizontal force from the CoM
                                            # acceleration against the measured CoP), expressed as a CoM offset
 COP_MARGIN_Y, COP_LIMIT_X = 0.03, 0.04     # m: CoP kept this far inside the heel and toe lines of the soles on the
@@ -280,6 +281,14 @@ class Rig:
         self.hook = None                 # called after every step (the video recorder)
         self.record_all = False
         self.pelvis = mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "pelvis")
+        self.head = mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "head")
+        self._head_imu_sensors = tuple(
+            (int(m.sensor_adr[sid]), int(m.sensor_dim[sid])) if sid >= 0 else None
+            for sid in (
+                mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SENSOR, prefix + n)
+                for n in ("head_imu_quat", "head_imu_gyro", "head_imu_acc")
+            )
+        )
         self.feet = [mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, b) for b in ("foot.L", "foot.R")]
         self.floor = _id(m, mujoco.mjtObj.mjOBJ_GEOM, "floor")
         m.opt.noslip_iterations = NOSLIP
@@ -595,6 +604,15 @@ class Rig:
                     loads[k] += fn
         return (self.loc(num / den) if den > 1.0 else None), loads
 
+    def head_imu(self):
+        """(quat_4, gyro_3, acc_3) from the head IMU site in the head frame."""
+        d = self.data
+        sq, sg, sa = self._head_imu_sensors
+        quat = d.sensordata[sq[0]:sq[0] + sq[1]].copy() if sq else d.xquat[self.head].copy()
+        gyro = d.sensordata[sg[0]:sg[0] + sg[1]].copy() if sg else np.zeros(3)
+        acc = d.sensordata[sa[0]:sa[0] + sa[1]].copy() if sa else np.array([0.0, 0.0, 9.81])
+        return quat, gyro, acc
+
     def balance_loop(self):
         """Balance from the CoM estimate (IMU + joint sensors on the robot; the simulator here). Sagittal:
         capture-point CoP on the ankle pitch, excess to a hip lean. Lateral: the same on the ankle rolls,
@@ -646,6 +664,9 @@ class Rig:
         # capture-point CoP demand (m, relative to the reference point), integral on the CoM offset (LEAN: on the
         # offset from the lean, the slow part of the disturbance, so a sustained force is carried by leaning into it)
         cp = self._com_f + self._dist + self._com_v / omega
+        if HEAD_IMU_GAIN:
+            _, hg, _ = self.head_imu()
+            cp = cp + HEAD_IMU_GAIN * np.array([hg[1], -hg[0]])
         if LEAN:
             k = dt / (np.array([LEAN_TAU_X, LEAN_TAU]) + dt)
             self._lean = np.clip(self._lean + k * (self._dist - self._lean), -LEAN_MAX, LEAN_MAX)

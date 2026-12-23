@@ -152,6 +152,7 @@ def use_motor_case(spec):
 use_motor_case(MOTOR_SET)   # at import too: export_standin and wmax_options call winch_params without build()
 HIP_ROLL_60 = True   # hip roll on the 60 mm pulley with tackle 3 (D-028, docs/15); False restores the 50 mm, tackle 2 of docs/14
 EARS = {"L": (0.075, 0.0, 0.09), "R": (-0.075, 0.0, 0.09)}   # m in the head's frame: two microphones 0.15 m apart
+HEAD_IMU_POS = (0.0, 0.0, 0.05)                            # m in the head's frame: ICM-42688 vestibular IMU (docs/42)
                                                               # (docs/42, docs/49); forward is -y, +x the robot's left
 # Eyes (docs/50): cameras fixed in the head. L and R are a pair 60 mm apart (docs/42's baseline) that see the same
 # light; C, above them, is a third eye for a different property (range, as a time-of-flight sensor gives). The
@@ -343,6 +344,8 @@ def mjcf(links, data):
         for c in children.get(l["name"], []):
             out.extend(body(c, indent + 1))
         if l["name"] == "head":
+            out.append('%s  <site name="head_imu" pos="%.4f %.4f %.4f" size="0.01"/>\n'
+                       % ((pad,) + HEAD_IMU_POS))
             for side, e in EARS.items():
                 out.append('%s  <site name="ear.%s" pos="%.4f %.4f %.4f" size="0.012" rgba="0.2 0.5 0.9 1"/>\n'
                            % ((pad, side) + e))
@@ -428,7 +431,11 @@ def mjcf(links, data):
     out.extend(equalities)
     out.append('  </equality>\n  <actuator>\n')
     out.extend(actuators)
-    out.append('  </actuator>\n</mujoco>\n')
+    out.append('  </actuator>\n  <sensor>\n')
+    out.append('    <framequat name="head_imu_quat" objtype="site" objname="head_imu"/>\n')
+    out.append('    <gyro name="head_imu_gyro" site="head_imu"/>\n')
+    out.append('    <accelerometer name="head_imu_acc" site="head_imu"/>\n')
+    out.append('  </sensor>\n</mujoco>\n')
     return "".join(out), winches
 
 
