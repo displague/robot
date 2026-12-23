@@ -45,23 +45,38 @@ one assumption nobody has questioned: that an unpowered W-max **holds** at 0.8 o
 Not on the list and needed:
 
 - **The printed W-max drive itself** (`cad/blender/winch_max.py`, `docs/img/winch_max.png`): generates the
-  1:40 two-stage planetary (Stage 1: `S1=12, P1=18, R1=48`, `m=1.25 mm`, `Np=3`, `5.0:1`; Stage 2:
-  `S2=12, P2=36, R2=84`, `m=1.00 mm`, `Np=3`, `8.0:1`; exact `40.0:1`), 15 mm drum, 3-wave PETG clutch
-  spring, 3 x M3 preload cap, 6 x 2.5 mm magnet pockets + AS5600 seats on gear output and drum, T3/T7 lock-pin
-  holes, ceramic guide-ring exit, and the T11 `capstan_jig` (`20/45/90/180` deg). Print in PETG, 0.2 mm
-  layers, 4 walls, 100 % infill on gears, carriers, drum and spring (25-30 % gyroid on housing and jig).
-  Solid PETG masses from Blender: `winch_max_housing` 353.9 g, `winch_max_carrier2` 31.3 g, `winch_max_drum`
-  21.8 g, `winch_max_planet2` 14.0 g (x3), `winch_max_carrier1` 12.8 g, `winch_max_clutch_cap` 6.6 g,
-  `winch_max_planet1` 2.2 g (x3), `winch_max_sun1` 1.8 g, `winch_max_wave_spring` 1.6 g, `capstan_jig` 43.0 g
-  (~483 g drive total at 100 % infill).
-  - **What a printed 1:40 PETG planetary cannot carry**: at `T5` clutch slip (`4.45 N m`) and `1.2x` overload
-    (`5.34 N m`), Stage 2 `12T` sun Lewis bending stress is `12.2-14.6 MPa` (within PETG's `15 MPa` allowable).
-    At full 775 stall (`14.4-24.8 N m`), Stage 2 sun stress reaches `39-68 MPa` and **will strip/shear PETG
-    teeth** (so never pin the clutch for `T7` above ~`6 N m`). At `100 W` input (`eta ~ 0.50`), `50 W` of
-    gear loss inside an enclosed PETG ring will soften PETG above `60 C` on sustained runs.
-  - **T3 preload estimates** (`3 x M3` screws at `r_f = 18.2 mm`, `mu ~ 0.28`): ~`206 N` (`70 N` / `1.05 N m`),
-    ~`392 N` (`133 N` / `2.0 N m`), ~`589 N` (`200 N` / `3.0 N m`), ~`785 N` (`267 N` / `4.0 N m`); target
-    `T5` (`297 N` / `4.45 N m`) needs ~`873 N` total (~`291 N` per M3 insert).
+  split-housing 1:40 two-stage planetary (Stage 1: `S1=12, P1=18, R1=48`, `m=1.25 mm`, `Np=3`, `5.0:1`; Stage 2:
+  `S2=12, P2=36, R2=84`, `m=1.00 mm`, `Np=3`, `8.0:1`; exact `40.0:1`), 15 mm drum on a double-supported
+  `8 mm` steel shaft (`2 x 608-2RS`), separate keyed friction disc + `8 mm` clutch collar (`3 x M3` inserts
+  pressing `4 x` steel Belleville disc springs), dual `1:1` (`28:28`) AS5600 encoder idlers on `625ZZ`
+  bearings + `6 x 2.5 mm` magnet pockets, T3/T7 lock-pin holes, ceramic guide-ring exit, and the T11
+  `capstan_jig` (`20/45/90/180` deg). Print in PETG, 0.2 mm layers, 4 walls, 100 % infill on gears,
+  carriers, drum, friction disc and collar (25-30 % gyroid on housing sections, tailstock and jig).
+  Solid PETG masses from Blender: `winch_max_output_housing` 175.2 g, `winch_max_ring1` 103.9 g,
+  `winch_max_motor_plate` 70.1 g, `winch_max_ring2` 52.7 g, `winch_max_drum` 25.1 g, `winch_max_carrier2`
+  21.4 g, `winch_max_tailstock` 16.8 g, `winch_max_planet2` 14.0 g (x3), `winch_max_clutch_collar` 11.9 g,
+  `winch_max_carrier1` 11.7 g, `winch_max_friction_disc` 11.0 g, `winch_max_drum_enc` 2.8 g,
+  `winch_max_gear_enc` 2.8 g, `winch_max_planet1` 2.2 g (x3), `winch_max_sun1` 1.8 g, `capstan_jig` 43.0 g.
+  - **Extra parts not on the bench order** (required for assembly): `1x 8 mm x 95 mm` steel output shaft,
+    `3x 5 mm x 16 mm` steel dowel pins (Stage 1), `3x 5 mm x 20 mm` steel dowel pins (Stage 2),
+    `2x 5 mm x 14 mm` steel dowel pins (encoder idlers), `4x DIN 2093 18 x 8.2 x 1.0 mm` steel Belleville
+    disc springs (`2p x 2s` stack), `2x M4 x 10 mm` screws (775 mount), `M3 x 12-16 mm` screws + `M3`
+    heat-set inserts.
+  - **What a printed 1:40 PETG planetary cannot carry**:
+    - *Teeth*: at `T5` clutch slip (`4.45 N m`) and `1.2x` overload (`5.34 N m`), Stage 2 `12T` sun Lewis
+      bending stress is `12.2-14.6 MPa` (within PETG's `15 MPa` allowable = `50 MPa / 3.3`). At full 775 stall
+      (`14.4-24.8 N m`), Stage 2 sun stress reaches `39-68 MPa` and **will strip/shear PETG teeth** (do not
+      pin the clutch for `T7` above ~`6 N m`).
+    - *Output shaft, planet pins & spring*: a printed `7.9 mm` PETG shaft fails (`35 MPa` at `70 N`, `150 MPa`
+      bending + `46 MPa` torsion at `T5`), printed `4.9 mm` PETG Stage 2 pins fail (`43-50 MPa` at `T5`), and
+      a printed PETG wave spring flattens at ~`180-206 N` (~`68 MPa`) before reaching `T3`/`T5` preloads
+      (`206-873 N`). Steel shaft (`8 mm`), steel pins (`5 mm`), and steel Belleville washers are required.
+    - *Heat*: at `100 W` input (`eta ~ 0.50`), `50 W` of gear loss inside an enclosed PETG ring will soften
+      PETG above `60 C` on sustained runs.
+  - **T3 preload vs screw turns** (`3 x M3`, `0.5 mm/turn`, `2p x 2s` DIN 2093 `18x8.2x1.0` stack ~`600 N/turn`
+    at `r_f = 18.2 mm`, `mu ~ 0.28`): ~`0.35 turns` -> ~`206 N` (`70 N` / `1.05 N m`), ~`0.65 turns` ->
+    ~`392 N` (`133 N` / `2.0 N m`), ~`1.00 turn` -> ~`589 N` (`200 N` / `3.0 N m`), ~`1.35 turns` -> ~`785 N`
+    (`267 N` / `4.0 N m`); target `T5` (`297 N` / `4.45 N m`) ~`1.45 turns` (~`873 N`, ~`291 N` per M3 insert).
 - **Logger firmware** for the ESP32-S3 writing the format below. Hub task `bench-logger-firmware`.
 - **A third I2C bus or a mux**: the AS5600 has one fixed address and the S3 has two I2C buses. Read the third
   encoder from the AS5600's analog OUT pin on an ADC input, or put it on the second S3. A TCA9548A is the clean fix
@@ -311,7 +326,7 @@ hold run on the bench case first; the model's defaults move only with a decision
 ## Not yet
 
 - No measurement. Every figure above is the model's or a source's.
-- The logger firmware and hardware delivery status.
+- The logger firmware does not exist yet (`bench-logger-firmware`), and hardware delivery status is unconfirmed.
 - The N20, JGB37 and 5010 tests of `bench-load-tests` are not on this rig (none of those parts were ordered).
 - Whether the VNH5019 and the lumber were bought, and which parts come on 2026-12-10.
 

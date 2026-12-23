@@ -1279,3 +1279,12 @@ Produced:
 - `cad/blender/winch_max.py`: parametric generator for the 775-powered 1:40 two-stage planetary (`S1=12, P1=18, R1=48` at `m=1.25 mm`, `S2=12, P2=36, R2=84` at `m=1.00 mm`, `Np=3`), 15 mm drum, 3-wave PETG clutch spring, 3 x M3 preload cap, 6 x 2.5 mm magnet pockets + AS5600 seats, T3/T7 lock-pin holes, ceramic guide-ring exit, and T11 `capstan_jig` (`20/45/90/180` deg).
 - `tools/test_winch_max.py`: Blender verification script checking planetary math, 775/bearing/magnet/insert dimensions, zero BVH interference in assembled pose, and zero non-manifold edges across all 10 re-imported STLs.
 - `docs/img/winch_max.png`, `cad/blender/render.py` (`PART_WORDS`), `tools/mass_rollup.py` (`IGNORE`), `.claude/skills/cad-generators/SKILL.md`, and `docs/53-bench-test-plan.md` (STL list, print settings, masses, T3 preload table, and plain PETG stall/thermal limits).
+
+## P-083 (2026-12-23) Redesign W-max drive for assembly, steel shaft/pins/springs, and insertion-path tests
+
+> PR 4 review: split housing into bolted sections with located joints, separate keyed friction disc, steel 8 mm output shaft on two 608 bearings, steel 5 mm planet pins, steel Belleville clutch springs, exposed dual AS5600 seats, insertion-path check for every part in assembly order, drum free-rotation check, strength checks, and extra parts list.
+
+Produced:
+- `cad/blender/winch_max.py`: split housing into `winch_max_motor_plate`, `winch_max_ring1`, `winch_max_ring2`, `winch_max_output_housing`, and `winch_max_tailstock`; moved `winch_max_friction_disc` and `8 mm` `winch_max_clutch_collar` east of `winch_max_drum` with `4x` DIN 2093 `18 x 8.2 x 1.0 mm` steel Belleville springs on an `8 mm x 95 mm` steel shaft; added `5 mm` steel dowel pin bores in `carrier1`/`carrier2` and `1:1` (`28:28`) AS5600 encoder idlers (`winch_max_drum_enc`, `winch_max_gear_enc`).
+- `tools/test_winch_max.py`: added `check_assembly_insertion_order` (sweeps every part including 3 planets/stage, bearings, steel pins, shaft, preload screws, and 775 motor), `check_drum_turns_freely` (`0..330 deg`), and `check_strength`.
+- Updated `docs/53-bench-test-plan.md`, `cad/blender/render.py`, `tools/mass_rollup.py`, and re-rendered `docs/img/winch_max.png`.

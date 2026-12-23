@@ -106,7 +106,8 @@ def build(gen, preset):
 
 PART_WORDS = {"base", "bearing", "cap", "cross", "end", "housing", "lid", "drum", "lower", "upper", "p1", "p2",
               "distal", "middle", "proximal", "palm", "hub", "rotor", "cmc", "plate", "sole",
-              "sun1", "planet1", "carrier1", "planet2", "carrier2", "spring", "wave", "clutch", "jig"}
+              "sun1", "planet1", "carrier1", "planet2", "carrier2", "spring", "wave", "clutch", "jig",
+              "motor", "plate", "ring1", "ring2", "output", "tailstock", "friction", "disc", "collar", "enc"}
 
 
 def assembly_of(stem):
