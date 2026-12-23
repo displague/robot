@@ -124,16 +124,27 @@ def check_torque_path_and_axial_loop(L):
     vm_s = math.sqrt(sig_s**2 + 3.0 * tau_s**2)
     assert vm_s < steel_allow, f"8 mm steel shaft von Mises {vm_s:.1f} MPa >= {steel_allow}"
 
-    # 5. Belleville 2p x 4s (18x8.2x0.7 mm): check computed turns & capacity > 873 N
+    # 5. Belleville 2p x 4s (Schnorr DIN 2093 18x8.2x0.7): free stack fits bay, slip over both faces protects sun2
+    free_len = winch_max.spring_free_length_mm()
+    bay_len = L["pplate_x0"] - L["friction_x1"]
+    assert free_len < bay_len, f"Free spring stack {free_len:.2f} mm >= bay {bay_len:.2f} mm"
     rows = winch_max.belleville_turns_table()
-    assert rows[-1][2] > 800.0 and rows[-1][3] > 2.5, f"Spring table too coarse: {rows[-1]}"
-    assert rows[0][3] >= 0.5, f"Lowest T3 setting too coarse: {rows[0]}"
-    # Axial loop stresses at 873 N
-    fn = rows[-1][2]
-    assert (fn / (2.0 * a_pin3)) < steel_shear
-    assert (fn / (3.0 * 20.0)) < petg_allow
-    assert (fn / (math.pi * (21.0**2 - 15.0**2))) < petg_allow
-    assert (fn / (math.pi * (14.0**2 - 8.0**2))) < petg_allow
+    # Expected values in docs/53 (both faces: rf_eff = 29.44 mm, mu = 0.28)
+    expected_turns = [0.25, 0.48, 0.75, 1.04, 1.18]
+    for (line_n, slip_nm, fn, turns), exp_t in zip(rows, expected_turns):
+        assert math.isclose(turns, exp_t, abs_tol=0.02), f"Turns mismatch for {line_n} N: {turns:.2f} vs {exp_t}"
+    # Slip torque at T5 preload across both rubbing faces stays >= T5 (4.455 N m) and below sun2 15 MPa tooth limit (~5.49 N m)
+    fn_t5 = rows[-1][2]
+    rf_eff = (2.0 / 3.0) * (21.0**3 - 15.0**3) / (21.0**2 - 15.0**2) + (2.0 / 3.0) * (14.0**3 - 8.0**3) / (14.0**2 - 8.0**2)
+    t_slip = 0.28 * fn_t5 * rf_eff
+    ft_slip = (t_slip / (2.0 * p["np2"] * L["rc2"])) * 1.35
+    sig_sun_slip = ft_slip / (p["b2"] * p["m2"] * 0.245)
+    assert t_slip >= t_t5 - 1.0 and sig_sun_slip < petg_allow, f"Slip {t_slip/1000:.2f} Nm, sun {sig_sun_slip:.1f} MPa"
+    # Axial loop stresses at T5 preload (540.5 N)
+    assert (fn_t5 / (2.0 * a_pin3)) < steel_shear
+    assert (fn_t5 / (3.0 * 20.0)) < petg_allow
+    assert (fn_t5 / (math.pi * (21.0**2 - 15.0**2))) < petg_allow
+    assert (fn_t5 / (math.pi * (14.0**2 - 8.0**2))) < petg_allow
 
 
 def check_assembly_insertion_order(L):
@@ -169,7 +180,7 @@ def check_assembly_insertion_order(L):
         shaft_obj = winch_max.cut(shaft_obj, winch_max.cyl("_shole", "y", p["cross_pin_d"] / 2, -5.0, 5.0, xpin_x, z, segments=24))
     bms["steel_shaft"] = _bm_from_obj(shaft_obj)
     bpy.data.objects.remove(shaft_obj, do_unlink=True)
-    bms["belleville_stack"] = _ring_bm(p["spring_od"], 8.2, L["spring_x0"], L["spring_x1"], 0.0, z)
+    bms["belleville_stack"] = _ring_bm(p["spring_od"], 8.2, L["spring_x0"], L["spring_x0"] + winch_max.spring_free_length_mm(), 0.0, z)
     bms["xpin_carrier2"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["c2_web_x0"] + L["c2_web_x1"]) / 2, z)
     bms["xpin_thrust"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["thrust_x0"] + L["thrust_x1"]) / 2, z)
     bms["xpin_friction"] = _cyl_bm("y", 1.5, -14.0, 14.0, (L["friction_x0"] + L["friction_x1"]) / 2, z)

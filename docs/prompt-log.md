@@ -1298,3 +1298,12 @@ Produced:
 - `cad/blender/winch_max.py`: added D-flat on `sun1`, `3.1 mm` cross-pin bores/slots on `carrier2`/`thrust_collar`/`friction_disc`/`clutch_collar`, `winch_max_thrust_collar`, `winch_max_pressure_plate`, `winch_max_as5600_bracket`, `T3` lock hole in `ring2` over `carrier2` web, and west-pin / east-AS5600 separation.
 - `tools/test_winch_max.py`: `<= 1 mm` insertion-path sweep across all 51 components (including steel cross-pins, encoder pins, magnets, AS5600 PCBs), torque-path & axial-loop stress checks, and `belleville_turns_table()` validation.
 - `docs/img/winch_max.png` and `docs/img/winch_max_section.png` (axial cross-section).
+
+## P-085 (2026-12-23) Dual friction faces, DIN 2092 Belleville curve, free-stack clearance, and four cross-pins
+
+> PR 4 third review: count both friction faces (friction_disc + thrust_collar), give spring stack free length plus clearance, compute turns from DIN 2092 disc-spring formula on Schnorr 18x8.2x0.7 mm, list 4 cross-pins + retention, and add tests for dual-face slip torque, free-stack fit, and turns table match.
+
+Produced:
+- `cad/blender/winch_max.py`: `spring_stack_len = 8.4 mm` (`7.80 mm` free + `0.60 mm` clearance), `spring_free_length_mm()`, and `belleville_turns_table()` using DIN 2092 + both rubbing faces (`18.17 + 11.27 = 29.44 mm` -> `127/242/364/486/540 N` at `0.25/0.48/0.75/1.04/1.18` turns).
+- `tools/test_winch_max.py`: added free-stack bay fit check, dual-face slip torque vs tooth limit check, and turns-table match against `docs/53`.
+- `docs/53-bench-test-plan.md`: updated preload, torque-path, axial-loop tables, and `4x 3 mm x 28 mm` cross-pins + retention.

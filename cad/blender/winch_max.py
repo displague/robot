@@ -100,10 +100,12 @@ P = {
     # Steel Belleville clutch (east of drum, all rotating with 8 mm steel shaft)
     "clutch_od": 40.0,
     "clutch_bolt_r": 12.0,        # 3 x M3 preload screws in 8 mm collar
-    "spring_stack_len": 6.8,      # 8x DIN 2093 18x8.2x0.7 mm (2p x 4s): 550 N/mm, 2.0 mm travel
+    "spring_stack_len": 8.4,      # 8x Schnorr DIN 2093 18x8.2x0.7 mm (2p x 4s, free 7.80 mm + 0.60 mm clr)
     "spring_od": 18.0,
-    "spring_t": 0.7,
-    "spring_h0": 0.50,
+    "spring_id": 8.2,
+    "spring_t": 0.70,
+    "spring_l0": 1.25,            # Schnorr DIN 2093 Group 2 (h0 = 0.55 mm)
+    "spring_h0": 0.55,
     "pressure_plate_t": 3.0,
     "thrust_collar_t": 5.0,
     "cross_pin_d": 3.1,           # 3 mm steel cross-pin bore
@@ -347,18 +349,41 @@ def layout():
     return L
 
 
+def spring_free_length_mm():
+    """Free length of 2p x 4s Schnorr DIN 2093 18x8.2x0.7 mm stack (4 x (2*t + h0))."""
+    return 4.0 * (2.0 * P["spring_t"] + P["spring_h0"])
+
+
 def belleville_turns_table():
-    """Return [(target_line_n, slip_nm, preload_n, turns_m3)] for 2p x 4s DIN 2093 18x8.2x0.7 mm."""
-    # Single disc k ~ 550 N / 0.50 mm = 1100 N/mm; 2p x 4s = 2 / 4 * 1100 = 550 N/mm (flat 1100 N)
-    k_stack = 550.0  # N/mm
-    pitch = 0.50     # mm/turn (M3)
+    """Return [(line_n, slip_nm, preload_n, turns_m3)] using DIN 2092 and both friction faces."""
+    E, nu = 206000.0, 0.30
+    De, Di, t, h0 = P["spring_od"], P["spring_id"], P["spring_t"], P["spring_h0"]
+    delta = De / Di
+    k1 = (1.0 / math.pi) * ((delta - 1.0) / delta) ** 2 / ((delta + 1.0) / (delta - 1.0) - 2.0 / math.log(delta))
+
+    def force_single(s):
+        return (4.0 * E / (1.0 - nu**2)) * (t**4 / (k1 * De**2)) * (s / t) * (
+            (h0 / t - s / t) * (h0 / t - s / (2.0 * t)) + 1.0
+        )
+
+    pitch = 0.50  # mm/turn (M3)
     mu = 0.28
-    rf = (2.0 / 3.0) * (21.0**3 - 15.0**3) / (21.0**2 - 15.0**2)  # 18.17 mm
+    rf1 = (2.0 / 3.0) * (21.0**3 - 15.0**3) / (21.0**2 - 15.0**2)  # friction_disc: 18.17 mm
+    rf2 = (2.0 / 3.0) * (14.0**3 - 8.0**3) / (14.0**2 - 8.0**2)    # thrust_collar: 11.27 mm
+    rf_eff = rf1 + rf2  # both rubbing faces carry the same axial preload
     rows = []
     for line_n in (70.0, 133.0, 200.0, 267.0, 297.0):
         slip_nm = line_n * (P["drum_r"] / 1000.0)
-        preload_n = (slip_nm * 1000.0) / (mu * rf)
-        turns = (preload_n / k_stack) / pitch
+        preload_n = (slip_nm * 1000.0) / (mu * rf_eff)
+        lo, hi = 0.0, h0
+        for _ in range(50):
+            mid = 0.5 * (lo + hi)
+            if 2.0 * force_single(mid) < preload_n:
+                lo = mid
+            else:
+                hi = mid
+        s_stack = 4.0 * 0.5 * (lo + hi)
+        turns = s_stack / pitch
         rows.append((line_n, slip_nm, preload_n, turns))
     return rows
 
