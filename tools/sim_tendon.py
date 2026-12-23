@@ -369,6 +369,7 @@ class Rig:
         self._still = 0.0
         self._lean_q = 0.0
         self._v_prev, self._dist, self._lean, self._dist_ref = np.zeros(2), np.zeros(2), np.zeros(2), np.zeros(2)
+        self.lean_xy = np.zeros(2)
         self._com_f, self._com_v, self._cp_i, self._roll_i = None, np.zeros(2), np.zeros(2), 0.0
         self.weight = (0.5, 0.5)         # planner: desired share of the weight on (left, right)
         self.com_share = (0.5, 0.5)      # balance loop: the share the CoM position between the soles implies
@@ -660,6 +661,7 @@ class Rig:
         # (docs/25), so there the lean fades out and the integral alone carries it (LEAN_STAGGER, m)
         both = [c for c, on in s if on]
         dy = abs(both[0][1] - both[1][1]) if len(both) == 2 else 0.0
+        self.lean_xy = np.array([float(lean[0] if LEAN_LATERAL else 0.0), float(lean[1])])
         want_q = -lean[1] / h * float(np.clip(1.0 - dy / LEAN_STAGGER, 0.0, 1.0)) if LEAN_STAGGER else -lean[1] / h
         self._lean_q += float(np.clip(want_q - self._lean_q, -LEAN_SLEW * dt, LEAN_SLEW * dt))
         p = np.array([(1.0 + CP_GAIN_X) * cp[0], (1.0 + CP_GAIN) * cp[1]]) + self._cp_i
@@ -1380,8 +1382,8 @@ def scenarios():
             e, _, _ = r.support()
             rm = d.xmat[r.pelvis].reshape(3, 3)
             roll = math.degrees(math.atan2(rm[2, 0], rm[0, 0]))
-            if (loads[i] < 0.1 * r.mass * 9.81 and abs(e[0]) < 0.01 and abs(r._com_v[0]) < 0.02
-                    and abs(roll) < 1.5):
+            if (loads[i] < 0.1 * r.mass * 9.81 and abs(e[0] + r.lean_xy[0]) < 0.01
+                    and abs(r._com_v[0]) < 0.02 and abs(roll) < 1.5):
                 return
             r.step()
         print("   lift gate timed out (load %.0f N, e_x %.0f mm, v_x %.0f mm/s, roll %.1f deg)"
@@ -1680,7 +1682,7 @@ def scenarios():
                 arrived = float(np.clip((r.com_share[it] - 0.6) / 0.3, 0.0, 1.0))
                 load = r.cop()[1][1 - it]
                 if (not released and g >= 1.0 and load < 0.1 * r.mass * 9.81
-                        and abs(r._com_f[0]) < 0.01 and abs(r._com_v[0]) < 0.02):
+                        and abs(r._com_f[0] + r.lean_xy[0]) < 0.01 and abs(r._com_v[0]) < 0.02):
                     released, t_rel = True, r.data.time
                     r.swing = frm
                 straight = (0.0 if TP_KEEP_CROUCH else min(1.0, (r.data.time - t_rel) / 1.5)) if released else 0.0
