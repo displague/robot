@@ -1251,3 +1251,12 @@ Asked whether this meant restarting the runs stopped for memory, the owner chose
 - **The open RPO robot:** neither core's roots learned to stand; no difference between v10 and v09.
 - **The second-generation core** `g2-s11`: 2 of 6 on both seeds; worse than v10 on this body, not promoted.
 - All runs were serial (a stand run holds about 10 GB); nothing was reaped.
+
+## P-081 (2026-12-23) W-mini drum AS5600 sensor seat in winch_bank.py
+
+> Add to winch_bank.py: a magnet pocket in the drum end on the axis, an AS5600 module seat, a wire exit, and keep the lid and exits working. Count the extra TCA9548A channels per node in docs/04. Do not switch the BOM to bare N20s yet.
+
+- Updated `cad/blender/winch_bank.py` (`25.4 mm` cell pitch, `axis_z = 12.8 mm`, `608-2RS` drop-in tail bearing cradle + lid saddle, `6.2 x 2.7 mm` magnet pocket on the `+X` drum journal, `23 x 23 mm` AS5600 seat with `1.5 mm` air gap, `17 x 17 mm` M2 pilot holes, open `+X` wire exit, and `4 mm` PTFE floor exits).
+- Added `tools/test_winch_bank.py` checking manifold STLs, `<= 1 mm` insertion-path sweeps in assembly order (drum+bearing+magnet, N20+D-shaft, AS5600 PCB+IC, M2 screws, wires, PTFE tubes, lid), drum rotation, and line-exit ray casts.
+- Rendered `docs/img/winch_bank5.png` and `docs/img/winch_bank5_section.png`.
+- Updated `docs/04-electronics.md` (75 total AS5600s -> 11 TCA9548As robot-wide, +1 per arm/torso node), `docs/05-bom-estimate.md` (kept encoder N20s pending bench load tests), `docs/09-knuckle-chain.md`, and `.claude/skills/cad-generators/SKILL.md`.

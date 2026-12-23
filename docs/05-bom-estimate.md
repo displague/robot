@@ -139,11 +139,17 @@ are 5.8 kg.
 The firmware's inner loop is a position loop on the gear output (D-021; `control()` in
 `tools/sim_tendon.py`); the joint AS5600 (D-008) only trims its target. So the motor encoder is not made
 redundant by the joint sensor. But a W-mini has no clutch (`02`): its drum turns with the gear output, so a
-second AS5600 facing a magnet on the drum end reads the gear position directly (4096 counts per drum turn,
+second AS5600 facing a 6 x 2.5 mm diametric magnet on the drum end reads the gear position directly (4096 counts per drum turn,
 about 5 um of line on the 3 mm drum, absolute). That lets the W-minis be bare N20s without encoders (about
-$1.90 each in 10-packs on Amazon instead of $14 to $20) for about $2.30 a drum in sensor and magnet, if
-the winch bank (`cad/blender/winch_bank.py`) gets a sensor pocket at each drum end, which it has not yet. The
-W-mid and W-max keep their encoders: their clutch sits between the gear and the drum.
+$1.90 each in 10-packs on Amazon instead of $14 to $20) for about $2.30 a drum in sensor and magnet, plus 3 extra
+TCA9548A I2C mux boards robot-wide (`04`).
+
+`cad/blender/winch_bank.py` now includes the drum-end 6 x 2.5 mm magnet pocket inside a 608-2RS tail bearing
+journal, the 23 x 23 mm AS5600 breakout seat (`17 x 17 mm` M2 pilot holes, `1.5 mm` nominal air gap within the
+`0.5-3.0 mm` ams AS5600 datasheet range, open `+X` wire exit, `25.4 mm` cell pitch; `tools/test_winch_bank.py`
+verifies `<= 1 mm` insertion paths and line exits). The BOM above keeps encoder N20s until bench load tests
+confirm the bare N20 meets its stall spec. The W-mid and W-max keep their encoders: their clutch sits between
+the gear and the drum.
 
 ## Amazon pricing, 2026-10-28
 

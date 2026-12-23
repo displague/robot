@@ -20,7 +20,7 @@ B="/c/Program Files/Blender Foundation/Blender 5.1/blender.exe"
 | `chain.py` | knuckle chain, 11 presets: finger, thumb, toe, wrist, ankle, neck, waist, elbow, knee, hip, shoulder | `"$B" -b -P cad/blender/chain.py -- --out cad/out [--preset neck]` |
 | `ring.py` | ring joint (axial rotation), 6 presets: forearm, forearm_6808, hip_rot, shoulder_rot, neck_yaw, waist_yaw | `... ring.py -- --out cad/out [--preset forearm]` |
 | `winch_mini.py` | W-mini housing, drum, lid | `... winch_mini.py -- --out cad/out` |
-| `winch_bank.py` | N W-mini housings as one block | `... winch_bank.py -- --out cad/out --n 5` |
+| `winch_bank.py` | N W-mini housings as one block (25.4 mm pitch, 608-2RS tail bearing, 6x2.5 mm magnet pocket, 23x23 mm AS5600 seat, floor exits, lid) | `... winch_bank.py -- --out cad/out --n 5` |
 | `finger.py` | Phase 0 finger | `... finger.py -- --out cad/out` |
 | `shell.py` | torso (4 panels) and pelvis (2 halves) as keyed thin shells: ribbed wall, lap strips, keys, M3 inserts, bank bosses (docs/35) | `... shell.py -- --out cad/out [--preset torso] [--wall 0.8]` |
 | `skeleton_rig.py` | whole-body armature from `cad/skeleton.json`, posed to its limits | `... skeleton_rig.py -- --json cad/skeleton.json --out cad/out` |
