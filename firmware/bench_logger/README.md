@@ -1,5 +1,6 @@
-# ESP32-S3 Bench Logger and Drive Firmware (docs/53, D-021)
+# NOT SAFE TO FLASH — ESP32-S3 Bench Logger and Drive Firmware (WIP, docs/53, D-021)
 
+> **NOT SAFE TO FLASH:** This firmware has known safety gaps under active remediation (including DS18B20 temperature reading, E-stop polarity, hardware timer/watchdog shutdown, command validation, current-limit/I^2t logic, calibration gating, and ESP-IDF compilation). Do not flash onto hardware.
 > **Safety notice:** A software current or temperature limit does **not** replace the 40 A fuse and the hardware latching E-stop in series with the 12 V 200 A relay coil. The 1 ms over-current cut-off is a **design target** until measured on hardware; it has not been tested on a physical board.
 
 ## Pinout (ESP32-S3-DevKitC-1 N16R8)
