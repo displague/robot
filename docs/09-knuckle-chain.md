@@ -99,7 +99,7 @@ Every preset is the same code with these knobs:
 | **Print-bed splitting** | `split_at` or automatic above 240 mm: pieces with 3 mm alignment pin holes. Kept, but unused since pipe bones. | generator |
 | **Pipe sockets** | A free end takes a bought pipe (`pipe={"od": ...}`), bore OD + 0.4, two radial M3 set screws, void kept clear. | wrist, ankle, neck, waist, elbow, knee, hip, shoulder |
 | **Ring joint** | the second primitive, its own generator | `11-ring-joint.md` |
-| **Winch bank** | N W-mini housings (25.4 mm pitch), floor exits, 608-2RS tail bearing, 6x2.5 mm magnet pocket, 23x23 mm AS5600 seat, one lid, mounting tabs | `cad/blender/winch_bank.py` |
+| **Winch bank** | N W-mini housings sharing walls (`15.4 mm` pitch), floor exits, one lid, mounting tabs (`--sensor` prototypes `25.4 mm` AS5600 + `608-2RS`) | `cad/blender/winch_bank.py` |
 
 Mesh hygiene lessons added to the first six: build a lug and its web as one extruded profile
 (coplanar unions between separately made cylinders and boxes leave slivers); twist every

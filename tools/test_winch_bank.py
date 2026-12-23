@@ -282,7 +282,7 @@ def check_assembly_and_sweeps(out_dir, n=5):
 
 def main():
     with tempfile.TemporaryDirectory(prefix="test_wbank_") as tmp:
-        wb.make_bank(5, tmp)
+        wb.make_bank(5, tmp, sensor=True)
         B = wb.bank_layout()
         check_specs(B)
         check_manifold_stls(tmp, 5)

@@ -1252,7 +1252,7 @@ Asked whether this meant restarting the runs stopped for memory, the owner chose
 - **The second-generation core** `g2-s11`: 2 of 6 on both seeds; worse than v10 on this body, not promoted.
 - All runs were serial (a stand run holds about 10 GB); nothing was reaped.
 
-## P-081 (2026-12-23) W-mini drum AS5600 sensor seat in winch_bank.py
+## P-086 (2026-12-23) W-mini drum AS5600 sensor study in winch_bank.py
 
 > Add to winch_bank.py: a magnet pocket in the drum end on the axis, an AS5600 module seat, a wire exit, and keep the lid and exits working. Count the extra TCA9548A channels per node in docs/04. Do not switch the BOM to bare N20s yet.
 
