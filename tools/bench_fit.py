@@ -29,7 +29,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from tendon_calc import LINES as LINES_MODEL, MOTORS as MOTORS_MODEL  # noqa: E402
+from tendon_calc import MOTORS as MOTORS_MODEL  # noqa: E402
 
 EXPECTED_COLS = (
     "t_s",
@@ -105,7 +105,7 @@ def _stat(values: list[float], logs: list[str]) -> dict[str, Any] | None:
     arr = np.asarray(clean, dtype=float)
     return {
         "mean": float(np.mean(arr)),
-        "std": float(np.std(arr, ddof=1)) if len(arr) > 1 else 0.0,
+        "std": float(np.std(arr, ddof=1)) if len(arr) > 1 else None,
         "n": int(len(arr)),
         "logs": sorted(set(logs)),
     }
@@ -125,6 +125,37 @@ def _derivative(t: np.ndarray, y: np.ndarray) -> np.ndarray:
         return out
     out[mask] = np.gradient(y[mask], t[mask])
     return out
+
+
+def _window_speed(t: np.ndarray, y: np.ndarray, min_dt: float = 0.05) -> np.ndarray:
+    """Finite-difference speed over at least min_dt to suppress single-count encoder quantization noise."""
+    mask = _valid_mask(t, y)
+    out = np.full_like(t, math.nan, dtype=float)
+    idx = np.nonzero(mask)[0]
+    if len(idx) < 2:
+        return out
+    ts, ys = t[idx], y[idx]
+    dt_med = float(np.median(np.diff(ts))) if len(ts) > 1 else min_dt
+    step = max(1, int(round(min_dt / max(dt_med, 1e-6))))
+    if step >= len(ts):
+        step = len(ts) - 1
+    spd = np.empty_like(ts)
+    for i in range(len(ts)):
+        lo = max(0, i - step)
+        hi = min(len(ts) - 1, i + step)
+        dt = ts[hi] - ts[lo]
+        spd[i] = (ys[hi] - ys[lo]) / dt if dt > 0 else 0.0
+    out[idx] = spd
+    return out
+
+
+def _smooth(y: np.ndarray, k: int = 3) -> np.ndarray:
+    if len(y) < k or k <= 1:
+        return y
+    kernel = np.ones(k, dtype=float) / k
+    pad = k // 2
+    padded = np.pad(y, (pad, k - 1 - pad), mode="edge")
+    return np.convolve(padded, kernel, mode="valid")
 
 
 def _effective_voltage(d: dict[str, np.ndarray]) -> np.ndarray:
@@ -154,7 +185,6 @@ def fit_t1(runs: list[BenchRun]) -> dict[str, Any]:
     for run in runs:
         d = run.data
         sub = run.test.upper()
-        ratio = _geom(run, "ratio", DEFAULT_RATIO)
         v_eff = _effective_voltage(d)
         if "MASS" in run.meta:
             mass_vals.append(float(run.meta["MASS"]))
@@ -181,31 +211,31 @@ def fit_t1(runs: list[BenchRun]) -> dict[str, Any]:
                         i0_logs.append(run.name)
 
     r_stat = _stat(r_vals, r_logs)
-    r_ohm = r_stat["mean"] if r_stat else MOTORS_MODEL["775_PLAN40"].r_ohm or 0.18
+    r_ohm = r_stat["mean"] if r_stat else None
 
-    for run in runs:
-        d = run.data
-        sub = run.test.upper()
-        ratio = _geom(run, "ratio", DEFAULT_RATIO)
-        v_eff = _effective_voltage(d)
-        if sub in ("T1.KV", "T1.KT", "T1.NOLOAD", "T1"):
-            t = d["t_s"]
-            omega_m = _derivative(t, d["enc_motor_rad"])
-            if np.count_nonzero(np.isfinite(omega_m)) < 2:
-                omega_m = _derivative(t, d["enc_gear_rad"]) * ratio
-            mask = _valid_mask(v_eff, d["i_a"], omega_m) & (np.abs(omega_m) > 5.0)
-            if np.any(mask):
-                kt_sample = (v_eff[mask] - d["i_a"][mask] * r_ohm) / np.abs(omega_m[mask])
-                kt_vals.append(float(np.median(kt_sample)))
-                kt_logs.append(run.name)
-                i0_vals.append(float(np.median(d["i_a"][mask])))
-                i0_logs.append(run.name)
-                # Extrapolate output no-load rpm to 12 V
-                ke = float(np.median(kt_sample))
-                i0_est = float(np.median(d["i_a"][mask]))
-                omega_12 = max(0.0, (12.0 - i0_est * r_ohm) / ke)
-                rpm12_vals.append(float(omega_12 * 60.0 / (2.0 * math.pi) / ratio))
-                rpm12_logs.append(run.name)
+    if r_ohm is not None:
+        for run in runs:
+            d = run.data
+            sub = run.test.upper()
+            ratio = _geom(run, "ratio", DEFAULT_RATIO)
+            v_eff = _effective_voltage(d)
+            if sub in ("T1.KV", "T1.KT", "T1.NOLOAD", "T1"):
+                t = d["t_s"]
+                omega_m = _derivative(t, d["enc_motor_rad"])
+                if np.count_nonzero(np.isfinite(omega_m)) < 2:
+                    omega_m = _derivative(t, d["enc_gear_rad"]) * ratio
+                mask = _valid_mask(v_eff, d["i_a"], omega_m) & (np.abs(omega_m) > 5.0)
+                if np.any(mask):
+                    kt_sample = (v_eff[mask] - d["i_a"][mask] * r_ohm) / np.abs(omega_m[mask])
+                    ke = float(np.median(kt_sample))
+                    i0_est = float(np.median(d["i_a"][mask]))
+                    kt_vals.append(ke)
+                    kt_logs.append(run.name)
+                    i0_vals.append(i0_est)
+                    i0_logs.append(run.name)
+                    omega_12 = max(0.0, (12.0 - i0_est * r_ohm) / ke)
+                    rpm12_vals.append(float(omega_12 * 60.0 / (2.0 * math.pi) / ratio))
+                    rpm12_logs.append(run.name)
 
     kt_stat = _stat(kt_vals, kt_logs)
     i0_stat = _stat(i0_vals, i0_logs)
@@ -223,9 +253,15 @@ def fit_t1(runs: list[BenchRun]) -> dict[str, Any]:
     if kt_stat and i_stall_stat:
         i0 = i0_stat["mean"] if i0_stat else 0.0
         stall_torque = kt_stat["mean"] * max(i_stall_stat["mean"] - i0, 0.0) * DEFAULT_RATIO
+        std_tq = None
+        if kt_stat["std"] is not None and i_stall_stat["std"] is not None and stall_torque > 0:
+            rel2 = (kt_stat["std"] / kt_stat["mean"]) ** 2 + (
+                i_stall_stat["std"] / i_stall_stat["mean"]
+            ) ** 2
+            std_tq = float(stall_torque * math.sqrt(rel2))
         out["stall_torque_nm"] = {
             "mean": float(stall_torque),
-            "std": 0.0,
+            "std": std_tq,
             "n": min(kt_stat["n"], i_stall_stat["n"]),
             "logs": sorted(set(kt_stat["logs"] + i_stall_stat["logs"])),
         }
@@ -236,52 +272,63 @@ def fit_t2(
     runs: list[BenchRun],
     kt: float | None = None,
     r_ohm: float | None = None,
-    i0: float = 0.0,
+    i0: float | None = None,
 ) -> dict[str, Any]:
-    """T2: eta forward (locked), moving (lift power / (VI - I^2 R)), back-driven."""
-    kt_eff = kt if kt is not None else 0.0095
-    r_eff = r_ohm if r_ohm is not None else 0.18
+    """T2: eta forward (locked), moving (lift power / (VI - I^2 R)), back-driven (open vs shorted)."""
+    i0_eff = i0 if i0 is not None else 0.0
     fwd_vals, fwd_logs = [], []
     mov_vals, mov_logs = [], []
-    back_vals, back_logs = [], []
+    back_open_vals, back_open_logs = [], []
+    back_short_vals, back_short_logs = [], []
 
     for run in runs:
         d = run.data
         sub = run.test.upper()
         ratio = _geom(run, "ratio", DEFAULT_RATIO)
         drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
-        lever_line = _geom(run, "lever_line_mm", 0.0) / 1000.0
-        arm = lever_line if lever_line > 0 else drum_r
         if sub in ("T2.FORWARD", "T2.FWD", "T2"):
-            mask = _valid_mask(d["i_a"], d["f1_n"]) & (d["i_a"] > i0 + 0.5) & (d["f1_n"] > 0)
+            if kt is None:
+                continue
+            mask = _valid_mask(d["i_a"], d["f1_n"]) & (d["i_a"] > i0_eff + 0.5) & (d["f1_n"] > 0)
             if np.any(mask):
-                t_out = d["f1_n"][mask] * arm
-                t_in = ratio * kt_eff * (d["i_a"][mask] - i0)
-                eta_s = t_out / t_in
-                fwd_vals.append(float(np.median(eta_s)))
+                t_out = d["f1_n"][mask] * drum_r
+                t_in = ratio * kt * (d["i_a"][mask] - i0_eff)
+                fwd_vals.append(float(np.median(t_out / t_in)))
                 fwd_logs.append(run.name)
         elif sub in ("T2.MOVING", "T2.MOVE", "T2.LIFT"):
+            if r_ohm is None:
+                continue
             v_eff = _effective_voltage(d)
-            w_drum = np.abs(_derivative(d["t_s"], d["enc_drum_rad"]))
+            w_drum = np.abs(_window_speed(d["t_s"], d["enc_drum_rad"]))
             v_line = w_drum * drum_r
             mask = _valid_mask(v_eff, d["i_a"], d["f1_n"], v_line) & (v_line > 1e-3) & (d["i_a"] > 0.2)
             if np.any(mask):
                 p_mech = d["f1_n"][mask] * v_line[mask]
-                p_elec_net = v_eff[mask] * d["i_a"][mask] - (d["i_a"][mask] ** 2) * r_eff
+                p_elec_net = v_eff[mask] * d["i_a"][mask] - (d["i_a"][mask] ** 2) * r_ohm
                 valid_p = p_elec_net > 0.1
                 if np.any(valid_p):
                     mov_vals.append(float(np.median(p_mech[valid_p] / p_elec_net[valid_p])))
                     mov_logs.append(run.name)
         elif sub in ("T2.BACK", "T2.BACKDRIVEN", "T2.REVERSE"):
-            mask = _valid_mask(d["f1_n"], d["i_a"]) & (d["f1_n"] > 0)
-            if np.any(mask):
-                t_out = d["f1_n"][mask] * arm
-                t_motor = ratio * kt_eff * np.abs(d["i_a"][mask])
-                eta_rev = np.where(t_out > 0, t_motor / t_out, math.nan)
-                eta_rev = eta_rev[np.isfinite(eta_rev)]
-                if len(eta_rev):
-                    back_vals.append(float(np.median(eta_rev)))
-                    back_logs.append(run.name)
+            setting = run.meta.get("setting") or {}
+            terms = str(setting.get("terminals") or "").strip().lower()
+            if not terms:
+                i_valid = d["i_a"][np.isfinite(d["i_a"])]
+                terms = "shorted" if (len(i_valid) and np.median(np.abs(i_valid)) > 0.2) else "open"
+            if terms == "open":
+                mask = np.isfinite(d["f1_n"]) & (d["f1_n"] > 0)
+                if np.any(mask):
+                    back_open_vals.append(float(np.median(d["f1_n"][mask]) * drum_r))
+                    back_open_logs.append(run.name)
+            else:
+                if kt is None:
+                    continue
+                mask = _valid_mask(d["f1_n"], d["i_a"]) & (d["f1_n"] > 0) & (np.abs(d["i_a"]) > 0.05)
+                if np.any(mask):
+                    t_out = d["f1_n"][mask] * drum_r
+                    t_motor = ratio * kt * np.abs(d["i_a"][mask])
+                    back_short_vals.append(float(np.median(t_motor / t_out)))
+                    back_short_logs.append(run.name)
 
     primary_vals = mov_vals if mov_vals else fwd_vals
     primary_logs = mov_logs if mov_vals else fwd_logs
@@ -289,12 +336,13 @@ def fit_t2(
         "eta": _stat(primary_vals, primary_logs),
         "eta_forward": _stat(fwd_vals, fwd_logs),
         "eta_moving": _stat(mov_vals, mov_logs),
-        "eta_backdriven": _stat(back_vals, back_logs),
+        "backdrive_open_nm": _stat(back_open_vals, back_open_logs),
+        "eta_backdriven_shorted": _stat(back_short_vals, back_short_logs),
     }
 
 
 def fit_t3(runs: list[BenchRun]) -> dict[str, Any]:
-    """T3: slip force vs preload, static and dynamic."""
+    """T3: slip force vs preload, static and dynamic (noise-safe slip onset)."""
     preloads, static_vals, dyn_vals, logs = [], [], [], []
     for run in runs:
         d = run.data
@@ -302,19 +350,25 @@ def fit_t3(runs: list[BenchRun]) -> dict[str, Any]:
         preload = setting.get("preload")
         if preload is None:
             preload = setting.get("clutch_preload")
-        slip_speed = np.abs(_derivative(d["t_s"], d["enc_drum_rad"]))
-        mask = _valid_mask(d["f1_n"], slip_speed)
-        if not np.any(mask):
+        has_lever = np.any(np.isfinite(d["enc_lever_rad"]))
+        has_drum = np.any(np.isfinite(d["enc_drum_rad"]))
+        rel_raw = (d["enc_lever_rad"] - d["enc_drum_rad"]) if (has_lever and has_drum) else d["enc_drum_rad"]
+        mask = _valid_mask(d["t_s"], d["f1_n"], rel_raw)
+        if np.count_nonzero(mask) < 3:
             continue
+        t = d["t_s"][mask]
         f = d["f1_n"][mask]
-        spd = slip_speed[mask]
-        moving = spd > 0.05
-        if np.any(moving):
-            first_move = int(np.argmax(moving))
-            f_stat = float(np.max(f[: max(first_move + 1, 1)]))
-            f_dyn = float(np.median(f[moving]))
+        rel = rel_raw[mask]
+        rel0 = float(np.median(rel[: min(5, len(rel))]))
+        disp = np.abs(rel - rel0)
+        spd = np.abs(_window_speed(t, rel, min_dt=0.1))
+        slipping = (disp > 0.02) & (spd > 0.05)
+        if np.any(slipping):
+            onset = int(np.argmax(slipping))
+            f_stat = float(np.max(f[: max(onset, 1)]))
+            f_dyn = float(np.median(f[slipping]))
         else:
-            f_stat = float(np.max(f))
+            f_stat = float(np.max(_smooth(f, k=3)))
             f_dyn = float(np.median(f))
         static_vals.append(f_stat)
         dyn_vals.append(f_dyn)
@@ -342,7 +396,7 @@ def fit_t4(runs: list[BenchRun]) -> dict[str, Any]:
     for run in runs:
         d = run.data
         drum_r_mm = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM)
-        v_mm_s = np.abs(_derivative(d["t_s"], d["enc_drum_rad"])) * drum_r_mm
+        v_mm_s = np.abs(_window_speed(d["t_s"], d["enc_drum_rad"])) * drum_r_mm
         mask = _valid_mask(d["f1_n"], v_mm_s)
         if not np.any(mask):
             continue
@@ -359,46 +413,73 @@ def fit_t4(runs: list[BenchRun]) -> dict[str, Any]:
             "speed_at_210n_mm_s": None,
             "logs": sorted(set(logs)),
         }
-    # Fit speed_mm_s = v0 + slope * force  (slope < 0)
-    slope, v0 = np.polyfit(forces, speeds_mm_s, 1)
+    if len(forces) >= 3:
+        (slope, v0), cov = np.polyfit(forces, speeds_mm_s, 1, cov=True)
+        se_slope = float(math.sqrt(max(cov[0, 0], 0.0)))
+        se_v0 = float(math.sqrt(max(cov[1, 1], 0.0)))
+    else:
+        slope, v0 = np.polyfit(forces, speeds_mm_s, 1)
+        se_slope = se_v0 = None
     f_stall = float(-v0 / slope) if slope != 0 else math.nan
     t_stall = f_stall * (drum_r_mm / 1000.0)
     noload_rpm = float((v0 / 1000.0) / (drum_r_mm / 1000.0) * 60.0 / (2.0 * math.pi))
-    v_213 = float(v0 + slope * 213.0)
-    v_210 = float(v0 + slope * 210.0)
+    rpm_std = (
+        float((se_v0 / 1000.0) / (drum_r_mm / 1000.0) * 60.0 / (2.0 * math.pi))
+        if se_v0 is not None
+        else None
+    )
+    tq_std = None
+    if se_v0 is not None and se_slope is not None and slope != 0 and v0 != 0:
+        rel2 = (se_v0 / v0) ** 2 + (se_slope / slope) ** 2
+        tq_std = float(abs(t_stall) * math.sqrt(rel2))
     return {
-        "noload_rpm": {"mean": noload_rpm, "std": 0.0, "n": len(logs), "logs": sorted(set(logs))},
+        "noload_rpm": {"mean": noload_rpm, "std": rpm_std, "n": len(logs), "logs": sorted(set(logs))},
         "v_noload_mm_s": float(v0),
         "stall_force_n": float(f_stall),
         "stall_torque_nm": float(t_stall),
-        "speed_at_213n_mm_s": float(v_213),
-        "speed_at_210n_mm_s": float(v_210),
+        "stall_torque_std": tq_std,
+        "speed_at_213n_mm_s": float(v0 + slope * 213.0),
+        "speed_at_210n_mm_s": float(v0 + slope * 210.0),
         "logs": sorted(set(logs)),
     }
 
 
 def fit_t5(runs: list[BenchRun]) -> dict[str, Any]:
-    """T5: slip torque at the setting, re-stick yes/no."""
+    """T5: slip torque at the setting, re-stick yes/no (uses gear encoder relative to drum)."""
     tq_vals, f_vals, restick_vals, logs = [], [], [], []
     for run in runs:
         d = run.data
         drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
-        slip_spd = np.abs(_derivative(d["t_s"], d["enc_drum_rad"]))
-        mask = _valid_mask(d["f1_n"], slip_spd)
-        if not np.any(mask):
+        has_gear = np.any(np.isfinite(d["enc_gear_rad"]))
+        has_drum = np.any(np.isfinite(d["enc_drum_rad"]))
+        if has_gear and has_drum:
+            rel = d["enc_gear_rad"] - d["enc_drum_rad"]
+        elif has_gear:
+            rel = d["enc_gear_rad"]
+        else:
+            rel = d["enc_drum_rad"]
+        slip_spd = np.abs(_window_speed(d["t_s"], rel, min_dt=0.08))
+        mask = _valid_mask(d["t_s"], d["f1_n"], slip_spd)
+        if np.count_nonzero(mask) < 2:
             continue
         f = d["f1_n"][mask]
         spd = slip_spd[mask]
-        moving = spd > 0.05
-        f_slip = float(np.max(f[moving])) if np.any(moving) else float(np.max(f))
+        i_arr = d["i_a"][mask] if np.all(np.isfinite(d["i_a"][mask])) else None
+        moving = spd > 0.15
+        if not np.any(moving):
+            continue
+        f_sm = _smooth(f, k=3)
+        f_slip = float(np.max(f_sm[moving]))
         f_vals.append(f_slip)
         tq_vals.append(f_slip * drum_r)
-        if np.any(moving):
-            last_move = int(np.max(np.nonzero(moving)[0]))
-            tail = spd[last_move + 1 :] if last_move + 1 < len(spd) else spd[-1:]
-            restick_vals.append(bool(np.median(tail) < 0.02))
+        # Re-stick: after current drops back down (or in tail after peak slip), does relative slip stop while loaded?
+        if i_arr is not None and np.max(i_arr) > 1.0:
+            peak_i_idx = int(np.argmax(i_arr))
+            ramp_down = (np.arange(len(f)) > peak_i_idx) & (i_arr < 0.5 * np.max(i_arr))
+            tail_idx = ramp_down if np.any(ramp_down) else slice(int(0.8 * len(f)), len(f))
         else:
-            restick_vals.append(True)
+            tail_idx = slice(int(0.8 * len(f)), len(f))
+        restick_vals.append(bool(np.median(spd[tail_idx]) < 0.05 and np.median(f[tail_idx]) > 10.0))
         logs.append(run.name)
     return {
         "slip_force_n": _stat(f_vals, logs),
@@ -408,67 +489,106 @@ def fit_t5(runs: list[BenchRun]) -> dict[str, Any]:
     }
 
 
-def fit_t6(
-    runs: list[BenchRun],
-    kt: float | None = None,
-    i0: float = 0.0,
-    stall_torque_motor_nm: float | None = None,
+def _is_settled(t: np.ndarray, temp: np.ndarray) -> bool:
+    """True when the run spans >= 300 s and temperature changed by < 1 C over the last 300 s."""
+    mask = _valid_mask(t, temp)
+    if np.count_nonzero(mask) < 6:
+        return False
+    ts, temps = t[mask], temp[mask]
+    if ts[-1] - ts[0] < 300.0:
+        return False
+    t_cut = ts[-1] - 300.0
+    idx_5m = int(np.searchsorted(ts, t_cut))
+    win = max(1, min(5, len(ts) // 10))
+    t_start_5m = float(np.median(temps[max(0, idx_5m - win // 2) : idx_5m + win // 2 + 1]))
+    t_end = float(np.median(temps[-win:]))
+    return abs(t_end - t_start_5m) < 1.0
+
+
+def _fit_thermal_limit(
+    runs: list[BenchRun], kt: float | None, i0: float | None, stall_torque_motor_nm: float | None
 ) -> dict[str, Any]:
-    """T6: steady-state temperature vs current, I_cont at 80 C can / 60 C gearbox, cont_fraction."""
     currents, can_norm, gear_norm, logs = [], [], [], []
     for run in runs:
         d = run.data
         room = float(run.meta.get("room_c", 25.0))
         shift = room - 25.0
+        if not _is_settled(d["t_s"], d["temp_can_c"]):
+            continue
         mask_i = np.isfinite(d["i_a"])
         mask_c = np.isfinite(d["temp_can_c"])
         if not (np.any(mask_i) and np.any(mask_c)):
             continue
         i_mean = float(np.median(d["i_a"][mask_i]))
-        t_can = float(np.median(d["temp_can_c"][mask_c][-max(1, len(d["temp_can_c"][mask_c]) // 5) :])) - shift
+        t_can = float(np.median(d["temp_can_c"][mask_c][-max(1, len(d["temp_can_c"][mask_c]) // 10) :])) - shift
         currents.append(i_mean)
         can_norm.append(t_can)
         mask_g = np.isfinite(d["temp_gear_c"])
         if np.any(mask_g):
-            t_gear = float(np.median(d["temp_gear_c"][mask_g][-max(1, len(d["temp_gear_c"][mask_g]) // 5) :])) - shift
+            t_gear = float(np.median(d["temp_gear_c"][mask_g][-max(1, len(d["temp_gear_c"][mask_g]) // 10) :])) - shift
             gear_norm.append(t_gear)
         logs.append(run.name)
 
-    if not currents:
+    if len(currents) < 2:
         return {"i_cont_a": None, "cont_fraction": None}
 
     i2 = np.asarray(currents, dtype=float) ** 2
     i_limits = []
-    if len(currents) >= 2:
-        k_can, t0_can = np.polyfit(i2, can_norm, 1)
-        if k_can > 0 and 80.0 > t0_can:
-            i_limits.append(math.sqrt((80.0 - t0_can) / k_can))
-        if len(gear_norm) == len(currents):
-            k_gear, t0_gear = np.polyfit(i2, gear_norm, 1)
-            if k_gear > 0 and 60.0 > t0_gear:
-                i_limits.append(math.sqrt((60.0 - t0_gear) / k_gear))
-    if i_limits:
-        i_cont = float(min(i_limits))
-    else:
-        under = [c for c, t in zip(currents, can_norm) if t <= 80.0]
-        i_cont = float(max(under)) if under else float(min(currents))
+    k_can, t0_can = np.polyfit(i2, can_norm, 1)
+    if k_can > 0 and 80.0 > t0_can:
+        i_limits.append(math.sqrt((80.0 - t0_can) / k_can))
+    if len(gear_norm) == len(currents):
+        k_gear, t0_gear = np.polyfit(i2, gear_norm, 1)
+        if k_gear > 0 and 60.0 > t0_gear:
+            i_limits.append(math.sqrt((60.0 - t0_gear) / k_gear))
+    if not i_limits:
+        return {"i_cont_a": None, "cont_fraction": None}
 
-    kt_eff = kt if kt is not None else 0.0095
-    if stall_torque_motor_nm and stall_torque_motor_nm > 0:
-        frac = kt_eff * max(i_cont - i0, 0.0) / stall_torque_motor_nm
-    else:
-        stall_m = MOTORS_MODEL["775_PLAN40"].stall_torque_nm / DEFAULT_RATIO
-        frac = kt_eff * max(i_cont - i0, 0.0) / stall_m
+    i_cont = float(min(i_limits))
+    i_std = None
+    if len(currents) >= 3 and k_can > 0:
+        resid = np.asarray(can_norm) - (t0_can + k_can * i2)
+        se_t = float(np.sqrt(np.sum(resid ** 2) / (len(currents) - 2)))
+        i_std = float(se_t / (2.0 * k_can * max(i_cont, 1e-6)))
+
+    cont_frac = None
+    if kt is not None and stall_torque_motor_nm and stall_torque_motor_nm > 0:
+        i0_eff = i0 if i0 is not None else 0.0
+        frac = kt * max(i_cont - i0_eff, 0.0) / stall_torque_motor_nm
+        frac_std = (kt * i_std / stall_torque_motor_nm) if i_std is not None else None
+        cont_frac = {"mean": float(frac), "std": frac_std, "n": len(logs), "logs": sorted(set(logs))}
+
     return {
-        "i_cont_a": {"mean": i_cont, "std": 0.0, "n": len(logs), "logs": sorted(set(logs))},
-        "cont_fraction": {"mean": float(frac), "std": 0.0, "n": len(logs), "logs": sorted(set(logs))},
+        "i_cont_a": {"mean": i_cont, "std": i_std, "n": len(logs), "logs": sorted(set(logs))},
+        "cont_fraction": cont_frac,
     }
 
 
+def fit_t6(
+    runs: list[BenchRun],
+    kt: float | None = None,
+    i0: float | None = None,
+    stall_torque_motor_nm: float | None = None,
+) -> dict[str, Any]:
+    """T6: steady-state temperature vs current (settled runs only), fan-turning separate, cont_fraction."""
+    still_runs, fan_runs = [], []
+    for r in runs:
+        setting = r.meta.get("setting") or {}
+        if setting.get("fan") or "FAN" in r.test.upper():
+            fan_runs.append(r)
+        else:
+            still_runs.append(r)
+    still = _fit_thermal_limit(still_runs, kt, i0, stall_torque_motor_nm)
+    fan = _fit_thermal_limit(fan_runs, kt, i0, stall_torque_motor_nm) if fan_runs else None
+    return {**still, "fan_turning": fan}
+
+
 def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, Any]:
-    """T7: back-drive torque as a fraction of drum stall; creep rate at the hold."""
-    hold_fracs, t_holds, creep_rates, logs = [], [], [], []
-    t_stall = t_stall_nm if t_stall_nm and t_stall_nm > 0 else 14.4
+    """T7: back-drive torque as a fraction of drum stall (or lower bound if never back-drives); creep at hold."""
+    hold_fracs, t_holds, creep_rates, all_hold_logs, creep_logs = [], [], [], [], []
+    any_backdrove = False
+    max_tested_tq = 0.0
+
     for run in runs:
         d = run.data
         drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
@@ -478,73 +598,153 @@ def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, A
             if np.count_nonzero(mask) >= 2:
                 slope, _ = np.polyfit(d["t_s"][mask], d["enc_drum_rad"][mask], 1)
                 creep_rates.append(float(abs(slope)))
-                logs.append(run.name)
+                creep_logs.append(run.name)
+                all_hold_logs.append(run.name)
         else:
-            w = np.abs(_derivative(d["t_s"], d["enc_drum_rad"]))
-            mask = _valid_mask(d["f1_n"], w)
-            if not np.any(mask):
+            mask = _valid_mask(d["t_s"], d["f1_n"], d["enc_drum_rad"])
+            if np.count_nonzero(mask) < 3:
                 continue
-            moving = w[mask] > 0.02
-            f_bd = float(np.min(d["f1_n"][mask][moving])) if np.any(moving) else float(np.max(d["f1_n"][mask]))
-            t_h = f_bd * drum_r
-            t_holds.append(t_h)
-            hold_fracs.append(t_h / t_stall)
-            logs.append(run.name)
+            t = d["t_s"][mask]
+            f = d["f1_n"][mask]
+            enc = d["enc_drum_rad"][mask]
+            disp = np.abs(enc - float(np.median(enc[: min(5, len(enc))])))
+            spd = np.abs(_window_speed(t, enc, min_dt=0.1))
+            moving = (disp > 0.02) & (spd > 0.02)
+            all_hold_logs.append(run.name)
+            max_tested_tq = max(max_tested_tq, float(np.max(f)) * drum_r)
+            if np.any(moving):
+                any_backdrove = True
+                t_h = float(np.min(f[moving])) * drum_r
+                t_holds.append(t_h)
+                if t_stall_nm and t_stall_nm > 0:
+                    hold_fracs.append(t_h / t_stall_nm)
+
+    lower_bound = False
+    if not any_backdrove and max_tested_tq > 0:
+        lower_bound = True
+        t_holds = [max_tested_tq]
+        if t_stall_nm and t_stall_nm > 0:
+            hold_fracs = [max_tested_tq / t_stall_nm]
+
+    tq_stat = _stat(t_holds, all_hold_logs)
+    frac_stat = _stat(hold_fracs, all_hold_logs) if (t_stall_nm and t_stall_nm > 0) else None
+    if tq_stat:
+        tq_stat["lower_bound"] = lower_bound
+    if frac_stat:
+        frac_stat["lower_bound"] = lower_bound
     return {
-        "hold_torque_nm": _stat(t_holds, logs),
-        "hold_fraction": _stat(hold_fracs, logs),
-        "creep_rad_per_s": _stat(creep_rates, logs),
+        "hold_torque_nm": tq_stat,
+        "hold_fraction": frac_stat,
+        "creep_rad_per_s": _stat(creep_rates, creep_logs),
+        "lower_bound": lower_bound,
     }
 
 
-def fit_t8(runs: list[BenchRun], r_ohm: float | None = None, kt: float | None = None) -> dict[str, Any]:
-    """T8: J from step time constant and spin-down."""
-    r_eff = r_ohm if r_ohm is not None else 0.18
-    kt_eff = kt if kt is not None else 0.0095
+def fit_t8(
+    runs: list[BenchRun],
+    r_ohm: float | None = None,
+    kt: float | None = None,
+    i0: float | None = None,
+) -> dict[str, Any]:
+    """T8: J from step time constant and spin-down (no silent model defaults)."""
     j_vals, logs = [], []
     for run in runs:
         d = run.data
         sub = run.test.upper()
         ratio = _geom(run, "ratio", DEFAULT_RATIO)
         t = d["t_s"]
-        w_m = _derivative(t, d["enc_motor_rad"])
+        w_m = _window_speed(t, d["enc_motor_rad"], min_dt=0.005)
         if np.count_nonzero(np.isfinite(w_m)) < 2:
-            w_m = _derivative(t, d["enc_drum_rad"]) * ratio
+            w_m = _window_speed(t, d["enc_drum_rad"], min_dt=0.005) * ratio
         mask = _valid_mask(t, w_m)
         if np.count_nonzero(mask) < 4:
             continue
         ts, ws = t[mask], np.abs(w_m[mask])
         if "SPIN" in sub or "DOWN" in sub:
+            if kt is None or i0 is None:
+                continue
             w0 = float(ws[0])
             if w0 <= 1.0:
                 continue
-            # Estimate friction torque from initial steady current if available, else 1.0 * Kt
-            i_valid = d["i_a"][np.isfinite(d["i_a"])]
-            i0 = float(np.median(i_valid[: max(1, len(i_valid) // 10)])) if len(i_valid) else 1.0
-            t_fric = max(i0, 0.2) * kt_eff
-            slope, _ = np.polyfit(ts, ws, 1)
-            if slope < 0:
-                j_vals.append(float(t_fric / (-slope)))
-                logs.append(run.name)
+            t_fric = i0 * kt
+            active = ws > 0.05 * w0
+            if np.count_nonzero(active) >= 2:
+                slope, _ = np.polyfit(ts[active], ws[active], 1)
+                if slope < 0:
+                    j_vals.append(float(t_fric / (-slope)))
+                    logs.append(run.name)
         else:
+            if kt is None or r_ohm is None:
+                continue
             w_ss = float(np.median(ws[-max(2, len(ws) // 5) :]))
             if w_ss <= 1.0:
                 continue
-            # Fit ln(1 - w/w_ss) = -t / tau over the rising window (10% to 85% of w_ss)
             rise = (ws > 0.1 * w_ss) & (ws < 0.85 * w_ss)
             if np.count_nonzero(rise) >= 2:
                 slope, _ = np.polyfit(ts[rise], np.log(1.0 - ws[rise] / w_ss), 1)
                 if slope < 0:
                     tau = -1.0 / float(slope)
-                    j_vals.append(float(tau * (kt_eff ** 2) / r_eff))
+                    j_vals.append(float(tau * (kt ** 2) / r_ohm))
                     logs.append(run.name)
     return {"rotor_j": _stat(j_vals, logs)}
 
 
+def _fit_damping_run(t: np.ndarray, f: np.ndarray) -> float | None:
+    """Robust log-decrement damping time b/k = 2*zeta/omega_n on noisy ring-down."""
+    if len(t) < 12:
+        return None
+    f_sm = _smooth(f, k=5)
+    tail_n = max(5, len(f_sm) // 5)
+    f_eq = float(np.median(f_sm[-tail_n:]))
+    y = f_sm - f_eq
+    noise_std = float(np.std(f[-tail_n:] - f_eq))
+    amp0 = float(np.max(np.abs(y)))
+    thresh = max(0.05 * amp0, 2.5 * noise_std)
+    min_dist = max(3, len(y) // 40)
+    raw_peaks = []
+    if y[0] > y[1] and y[0] > thresh:
+        raw_peaks.append(0)
+    raw_peaks.extend(
+        i
+        for i in range(1, len(y) - 1)
+        if y[i] > y[i - 1] and y[i] >= y[i + 1] and y[i] > thresh
+    )
+    peaks: list[int] = []
+    for p in raw_peaks:
+        if not peaks:
+            peaks.append(p)
+        elif p - peaks[-1] >= min_dist and float(np.min(y[peaks[-1] : p])) < 0.0:
+            peaks.append(p)
+        elif y[p] > y[peaks[-1]]:
+            peaks[-1] = p
+    if len(peaks) < 2:
+        return None
+    decs = [
+        math.log(y[peaks[i]] / y[peaks[i + 1]])
+        for i in range(len(peaks) - 1)
+        if y[peaks[i + 1]] > thresh
+    ]
+    periods = [t[peaks[i + 1]] - t[peaks[i]] for i in range(len(decs))]
+    if not decs or not periods:
+        return None
+    delta = float(np.mean(decs))
+    period = float(np.mean(periods))
+    if delta <= 0 or period <= 0:
+        return None
+    zeta = delta / math.sqrt(4.0 * math.pi ** 2 + delta ** 2)
+    omega_n = 2.0 * math.pi / period
+    return float(2.0 * zeta / omega_n)
+
+
 def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
-    """T9: EA from load/unload branches, damping ratio from log decrement -> b/k seconds, creep mm/m per hour."""
-    ea_vals, ea_logs = [], []
-    damp_vals, damp_logs = [], []
+    """T9: EA (loading/unloading, cycle 1/5), damping b/k (bare vs PFA), creep mm/m/h."""
+    ea_all, ea_all_logs = [], []
+    ea_load, ea_load_logs = [], []
+    ea_unload, ea_unload_logs = [], []
+    ea_c1, ea_c1_logs = [], []
+    ea_c5, ea_c5_logs = [], []
+    damp_bare, damp_bare_logs = [], []
+    damp_pfa, damp_pfa_logs = [], []
     creep_vals, creep_logs = [], []
 
     for run in runs:
@@ -553,6 +753,10 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
         line_len = _geom(run, "line_len_m", 1.0)
         lever_line = _geom(run, "lever_line_mm", 0.0) / 1000.0
         drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
+        guide = str((run.meta.get("geometry") or {}).get("guide") or "").lower()
+        notes = str(run.meta.get("notes") or "").lower()
+        cycle = (run.meta.get("setting") or {}).get("cycle")
+
         if sub in ("T9A", "T9.A", "T9.STRETCH"):
             if np.any(np.isfinite(d["enc_lever_rad"])) and lever_line > 0:
                 dl = np.abs(d["enc_lever_rad"]) * lever_line
@@ -560,27 +764,40 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
                 dl = np.abs(d["enc_drum_rad"]) * drum_r
             mask = _valid_mask(d["f1_n"], dl)
             if np.count_nonzero(mask) >= 2:
+                fs = d["f1_n"][mask]
                 strain = dl[mask] / line_len
-                ea, _ = np.polyfit(strain, d["f1_n"][mask], 1)
+                ea, _ = np.polyfit(strain, fs, 1)
                 if ea > 0:
-                    ea_vals.append(float(ea))
-                    ea_logs.append(run.name)
+                    ea_all.append(float(ea))
+                    ea_all_logs.append(run.name)
+                    if cycle == 1:
+                        ea_c1.append(float(ea))
+                        ea_c1_logs.append(run.name)
+                    elif cycle == 5:
+                        ea_c5.append(float(ea))
+                        ea_c5_logs.append(run.name)
+                peak_idx = int(np.argmax(fs))
+                if peak_idx >= 1:
+                    ea_l, _ = np.polyfit(strain[: peak_idx + 1], fs[: peak_idx + 1], 1)
+                    if ea_l > 0:
+                        ea_load.append(float(ea_l))
+                        ea_load_logs.append(run.name)
+                if len(fs) - peak_idx >= 2:
+                    ea_u, _ = np.polyfit(strain[peak_idx:], fs[peak_idx:], 1)
+                    if ea_u > 0:
+                        ea_unload.append(float(ea_u))
+                        ea_unload_logs.append(run.name)
         elif sub in ("T9B", "T9.B", "T9.DAMPING"):
             mask = _valid_mask(d["t_s"], d["f1_n"])
-            if np.count_nonzero(mask) >= 6:
-                ts = d["t_s"][mask]
-                fs = d["f1_n"][mask] - np.mean(d["f1_n"][mask][-max(3, len(fs := d["f1_n"][mask]) // 4) :])
-                peaks = [i for i in range(1, len(fs) - 1) if fs[i] > fs[i - 1] and fs[i] >= fs[i + 1] and fs[i] > 0]
-                if len(peaks) >= 2:
-                    decs = [math.log(fs[peaks[i]] / fs[peaks[i + 1]]) for i in range(len(peaks) - 1) if fs[peaks[i + 1]] > 0]
-                    periods = [ts[peaks[i + 1]] - ts[peaks[i]] for i in range(len(peaks) - 1)]
-                    if decs and periods:
-                        delta = float(np.mean(decs))
-                        period = float(np.mean(periods))
-                        zeta = delta / math.sqrt(4.0 * math.pi ** 2 + delta ** 2)
-                        omega_n = 2.0 * math.pi / period
-                        damp_vals.append(float(2.0 * zeta / omega_n))
-                        damp_logs.append(run.name)
+            if np.count_nonzero(mask) >= 12:
+                bk = _fit_damping_run(d["t_s"][mask], d["f1_n"][mask])
+                if bk is not None:
+                    if guide == "pfa" or "PFA" in sub or "pfa" in notes:
+                        damp_pfa.append(bk)
+                        damp_pfa_logs.append(run.name)
+                    else:
+                        damp_bare.append(bk)
+                        damp_bare_logs.append(run.name)
         elif sub in ("T9C", "T9.C", "T9.CREEP"):
             if np.any(np.isfinite(d["enc_lever_rad"])) and lever_line > 0:
                 dl_mm = np.abs(d["enc_lever_rad"]) * lever_line * 1000.0
@@ -594,15 +811,21 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
                 creep_vals.append(float(max(0.0, slope)))
                 creep_logs.append(run.name)
 
-    ea_stat = _stat(ea_vals, ea_logs)
+    ea_stat = _stat(ea_all, ea_all_logs)
     stretch_stat = None
     if ea_stat and ea_stat["mean"] > 0:
-        stretch_vals = [(BRAID_200LB_LABEL_N / 4.0) / ea for ea in ea_vals if ea > 0]
-        stretch_stat = _stat(stretch_vals, ea_logs)
+        stretch_vals = [(BRAID_200LB_LABEL_N / 4.0) / ea for ea in ea_all if ea > 0]
+        stretch_stat = _stat(stretch_vals, ea_all_logs)
     return {
         "ea_n": ea_stat,
+        "ea_loading_n": _stat(ea_load, ea_load_logs),
+        "ea_unloading_n": _stat(ea_unload, ea_unload_logs),
+        "ea_cycle1_n": _stat(ea_c1, ea_c1_logs),
+        "ea_cycle5_n": _stat(ea_c5, ea_c5_logs),
         "stretch_at_quarter_break": stretch_stat,
-        "line_damping_s": _stat(damp_vals, damp_logs),
+        "line_damping_s": _stat(damp_bare, damp_bare_logs) or _stat(damp_pfa, damp_pfa_logs),
+        "line_damping_bare_s": _stat(damp_bare, damp_bare_logs),
+        "line_damping_pfa_s": _stat(damp_pfa, damp_pfa_logs),
         "creep_mm_per_m_per_h": _stat(creep_vals, creep_logs),
     }
 
@@ -667,7 +890,13 @@ def _group_runs(runs: list[BenchRun]) -> dict[str, list[BenchRun]]:
         t = r.test.upper()
         for i in range(11, 0, -1):
             prefix = f"T{i}"
-            if t == prefix or t.startswith(prefix + ".") or t.startswith(prefix + "A") or t.startswith(prefix + "B") or t.startswith(prefix + "C"):
+            if (
+                t == prefix
+                or t.startswith(prefix + ".")
+                or t.startswith(prefix + "A")
+                or t.startswith(prefix + "B")
+                or t.startswith(prefix + "C")
+            ):
                 groups[prefix].append(r)
                 break
     return groups
@@ -679,17 +908,21 @@ def fit_all(runs: list[BenchRun]) -> dict[str, Any]:
     t1 = fit_t1(g["T1"])
     kt = t1["motor_kt_nm_per_a"]["mean"] if t1.get("motor_kt_nm_per_a") else None
     r_ohm = t1["motor_r_ohm"]["mean"] if t1.get("motor_r_ohm") else None
-    i0 = t1["i0_a"]["mean"] if t1.get("i0_a") else 0.0
+    i0 = t1["i0_a"]["mean"] if t1.get("i0_a") else None
     t2 = fit_t2(g["T2"], kt=kt, r_ohm=r_ohm, i0=i0)
     t3 = fit_t3(g["T3"])
     t4 = fit_t4(g["T4"])
     t5 = fit_t5(g["T5"])
     stall_m = (t1["stall_torque_nm"]["mean"] / DEFAULT_RATIO) if t1.get("stall_torque_nm") else None
     t6 = fit_t6(g["T6"], kt=kt, i0=i0, stall_torque_motor_nm=stall_m)
-    eta = t2["eta"]["mean"] if t2.get("eta") else 0.60
-    t_stall_drum = (t1["stall_torque_nm"]["mean"] * eta) if t1.get("stall_torque_nm") else t4.get("stall_torque_nm")
+    eta = t2["eta"]["mean"] if t2.get("eta") else None
+    t_stall_drum = (
+        (t1["stall_torque_nm"]["mean"] * eta)
+        if (t1.get("stall_torque_nm") and eta is not None)
+        else t4.get("stall_torque_nm")
+    )
     t7 = fit_t7(g["T7"], t_stall_nm=t_stall_drum)
-    t8 = fit_t8(g["T8"], r_ohm=r_ohm, kt=kt)
+    t8 = fit_t8(g["T8"], r_ohm=r_ohm, kt=kt, i0=i0)
     t9 = fit_t9(g["T9"])
     t10 = fit_t10(g["T10"])
     t11 = fit_t11(g["T11"])
@@ -721,7 +954,13 @@ def fit_all(runs: list[BenchRun]) -> dict[str, Any]:
         settings["line_damping_s"] = {"value": st["mean"], "std": st["std"], "n": st["n"], "logs": st["logs"]}
     if t7.get("hold_fraction"):
         st = t7["hold_fraction"]
-        settings["hold_fraction"] = {"value": st["mean"], "std": st["std"], "n": st["n"], "logs": st["logs"]}
+        settings["hold_fraction"] = {
+            "value": st["mean"],
+            "std": st["std"],
+            "n": st["n"],
+            "logs": st["logs"],
+            "lower_bound": bool(st.get("lower_bound")),
+        }
     if t8.get("rotor_j"):
         st = t8["rotor_j"]
         settings["rotor_j"] = {"value": st["mean"], "std": st["std"], "n": st["n"], "logs": st["logs"]}
@@ -819,6 +1058,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     runs = load_logs(args.logs)
+    if not runs:
+        print(f"no bench logs found in {args.logs}", file=sys.stderr)
+        return 1
     fit = fit_all(runs)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as f:
