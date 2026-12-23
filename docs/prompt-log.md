@@ -1270,3 +1270,12 @@ full bench rig himself on 2026-12-05, first parts no earlier than 2026-12-10.
   back-drives.
 - **Hub:** tasks `bench-refit-script`, `bench-wmax-drive-print`, `bench-logger-firmware`; finding
   `bench-test-plan-20261206`.
+
+## P-082 (2026-12-23) Generator for the bench W-max drive and T11 capstan jig
+
+> bench-wmax-drive-print: generator for the bench W-max drive (printed 1:40 planetary, 15 mm drum, wave-spring clutch) and T11 capstan jig, with Blender verification tests, render, skill update and docs/53 rig numbers.
+
+Produced:
+- `cad/blender/winch_max.py`: parametric generator for the 775-powered 1:40 two-stage planetary (`S1=12, P1=18, R1=48` at `m=1.25 mm`, `S2=12, P2=36, R2=84` at `m=1.00 mm`, `Np=3`), 15 mm drum, 3-wave PETG clutch spring, 3 x M3 preload cap, 6 x 2.5 mm magnet pockets + AS5600 seats, T3/T7 lock-pin holes, ceramic guide-ring exit, and T11 `capstan_jig` (`20/45/90/180` deg).
+- `tools/test_winch_max.py`: Blender verification script checking planetary math, 775/bearing/magnet/insert dimensions, zero BVH interference in assembled pose, and zero non-manifold edges across all 10 re-imported STLs.
+- `docs/img/winch_max.png`, `cad/blender/render.py` (`PART_WORDS`), `tools/mass_rollup.py` (`IGNORE`), `.claude/skills/cad-generators/SKILL.md`, and `docs/53-bench-test-plan.md` (STL list, print settings, masses, T3 preload table, and plain PETG stall/thermal limits).

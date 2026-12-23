@@ -63,7 +63,10 @@ PARTS = {
 }
 BANKS = {"forearm": 4, "spine": 1, "head": 1}            # where the 6 W-mini banks sit
 IGNORE = {"forearm_6808_hub", "forearm_6808_rotor", "forearm_6808_cap",                      # unused alternative
-          "winch_mini_housing", "winch_mini_drum", "winch_mini_lid", "elbow_lower_p1", "elbow_lower_p2"}
+          "winch_mini_housing", "winch_mini_drum", "winch_mini_lid", "elbow_lower_p1", "elbow_lower_p2",
+          "winch_max_housing", "winch_max_sun1", "winch_max_planet1", "winch_max_carrier1",
+          "winch_max_planet2", "winch_max_carrier2", "winch_max_wave_spring", "winch_max_drum",
+          "winch_max_clutch_cap", "capstan_jig"}
 
 # --------------------------------------------------------------- printed parts with no generator yet (est, g)
 UNGENERATED = [
