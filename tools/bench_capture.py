@@ -152,15 +152,20 @@ def capture_lines(
 
 
 def format_cal_command(cal: dict[str, Any]) -> str:
-    """Format a CAL command from a T0 calibration JSON for the firmware."""
+    """Format a 9-arg CAL command from a T0 calibration JSON; requires all sensor calibrations."""
+    missing = [k for k in ("acs758", "load_cell_1", "load_cell_2", "vbus_v_per_count", "analog_encoder") if k not in cal]
+    if missing:
+        raise ValueError(f"Calibration JSON missing required field(s): {', '.join(missing)}")
     acs = cal["acs758"]
-    lc1 = cal.get("load_cell_1") or cal["load_cell"]
-    lc2 = cal.get("load_cell_2") or lc1
-    vbus_scale = cal.get("vbus_v_per_count", 0.0044)
+    lc1 = cal["load_cell_1"]
+    lc2 = cal["load_cell_2"]
+    vbus_scale = cal["vbus_v_per_count"]
+    ang = cal["analog_encoder"]
     return (
         f"CAL {acs['zero_adc']:.6g} {acs['a_per_count']:.6g} {vbus_scale:.6g} "
         f"{lc1['offset_counts']:.6g} {lc1['n_per_count']:.6g} "
-        f"{lc2['offset_counts']:.6g} {lc2['n_per_count']:.6g}"
+        f"{lc2['offset_counts']:.6g} {lc2['n_per_count']:.6g} "
+        f"{ang['adc_min']:.6g} {ang['adc_max']:.6g}"
     )
 
 
@@ -218,6 +223,15 @@ def t0_calibrate_load_cell(raw_counts: list[float], known_masses_kg: list[float]
     return {"offset_counts": float(offset), "n_per_count": float(slope)}
 
 
+def t0_calibrate_analog(raw_adc: list[float]) -> dict[str, float]:
+    """Record calibrated [adc_min, adc_max] span for AS5600 analog OUT over a full turn."""
+    if len(raw_adc) < 2:
+        raise ValueError("Need at least 2 analog encoder samples")
+    lo = float(min(raw_adc))
+    hi = float(max(raw_adc))
+    if hi - lo < 500.0:
+        raise ValueError("Analog encoder span too small for a full turn")
+    return {"adc_min": lo, "adc_max": hi}
 def t0_calibrate_current(raw_adc: list[float], multimeter_amps: list[float]) -> dict[str, float]:
     """Fit linear ACS758 calibration I_a = (raw - zero_adc) * a_per_count."""
     if len(raw_adc) < 2 or len(raw_adc) != len(multimeter_amps):

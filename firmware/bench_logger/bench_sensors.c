@@ -144,14 +144,20 @@ bool bench_parse_and_apply_command(
         return true;
     }
     if (strncmp(line, "CAL ", 4) == 0 && cal) {
-        float vals[7];
+        if (s->armed) return false;
+        float vals[9];
         const char *p = line + 4;
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 9; i++) {
             if (!parse_strict_float(p, &vals[i], &p)) return false;
         }
-        if (!at_end(p) || vals[1] <= 0.0f || vals[2] <= 0.0f || vals[4] <= 0.0f || vals[6] <= 0.0f) {
-            return false;
-        }
+        if (!at_end(p)) return false;
+        /* Plausible range checks for ACS758-50B / 12-bit ADC / HX711 / AS5600 analog OUT */
+        if (vals[0] < 100.0f || vals[0] > 3995.0f) return false;       /* acs_zero_adc */
+        if (vals[1] < 0.005f || vals[1] > 0.200f) return false;        /* acs_a_per_count */
+        if (vals[2] < 0.001f || vals[2] > 0.050f) return false;        /* vbus_v_per_count */
+        if (vals[4] < 1e-5f || vals[4] > 1.0f) return false;           /* hx1_n_per_count */
+        if (vals[6] < 1e-5f || vals[6] > 1.0f) return false;           /* hx2_n_per_count */
+        if (vals[7] < 0.0f || vals[8] > 4095.0f || (vals[8] - vals[7]) < 500.0f) return false;
         cal->acs_zero_adc = vals[0];
         cal->acs_a_per_count = vals[1];
         cal->vbus_v_per_count = vals[2];
@@ -159,6 +165,8 @@ bool bench_parse_and_apply_command(
         cal->hx1_n_per_count = vals[4];
         cal->hx2_offset = vals[5];
         cal->hx2_n_per_count = vals[6];
+        cal->analog_adc_min = vals[7];
+        cal->analog_adc_max = vals[8];
         bench_safety_set_calibrated(s, true);
         return true;
     }

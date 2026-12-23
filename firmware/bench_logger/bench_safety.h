@@ -79,6 +79,8 @@ typedef struct {
     uint32_t zero_i_count;
     float ramp_current_a;
     bool has_tick;
+    bool has_rest_i;
+    float last_rest_i_a;
 } bench_safety_state_t;
 
 bench_safety_config_t bench_safety_default_config(void);
