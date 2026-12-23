@@ -108,6 +108,9 @@ MOTOR_SET = os.environ.get("ROBOT_MOTORS")   # variant (D-040, docs/24): low | n
                      # <file.json>[:case]; every drive's stall torque, speed, current, continuous fraction and gearbox
                      # efficiency, and every line's break strength, at that end of its sourced range (low = the
                      # pessimistic end of each figure). Unset: tendon_calc's figures. Applied at import and by build().
+BENCH_SET = os.environ.get("ROBOT_BENCH")    # variant (D-082, docs/53): bench_fit.json file whose settings block
+                     # overrides W-max clutch, hold, rotor_J, line stretch and line damping. Unset: no change.
+BENCH_CLUTCH_NM = None
 ETA_MODEL = {k: c["eta"] for k, c in CLASSES.items()}
 
 
@@ -150,6 +153,32 @@ def use_motor_case(spec):
 
 
 use_motor_case(MOTOR_SET)   # at import too: export_standin and wmax_options call winch_params without build()
+
+
+def _bench_val(entry):
+    return entry["value"] if isinstance(entry, dict) else entry
+
+
+def use_bench_settings(spec):
+    """Apply ROBOT_BENCH settings (t_clutch_nm, stretch_at_quarter_break, line_damping_s, hold_fraction, rotor_j)."""
+    global STRETCH_AT_QUARTER_BREAK, LINE_DAMPING, BENCH_CLUTCH_NM
+    if not spec:
+        return
+    with open(spec) as f:
+        settings = json.load(f).get("settings") or {}
+    if "stretch_at_quarter_break" in settings:
+        STRETCH_AT_QUARTER_BREAK = float(_bench_val(settings["stretch_at_quarter_break"]))
+    if "line_damping_s" in settings:
+        LINE_DAMPING = float(_bench_val(settings["line_damping_s"]))
+    if "hold_fraction" in settings:
+        CLASSES["W-max"]["hold"] = float(_bench_val(settings["hold_fraction"]))
+    if "rotor_j" in settings:
+        CLASSES["W-max"]["rotor_J"] = float(_bench_val(settings["rotor_j"]))
+    if "t_clutch_nm" in settings:
+        BENCH_CLUTCH_NM = float(_bench_val(settings["t_clutch_nm"]))
+
+
+use_bench_settings(BENCH_SET)
 HIP_ROLL_60 = True   # hip roll on the 60 mm pulley with tackle 3 (D-028, docs/15); False restores the 50 mm, tackle 2 of docs/14
 EARS = {"L": (0.075, 0.0, 0.09), "R": (-0.075, 0.0, 0.09)}   # m in the head's frame: two microphones 0.15 m apart
                                                               # (docs/42, docs/49); forward is -y, +x the robot's left
@@ -209,6 +238,8 @@ def winch_params(joint_name, axis, cls_name):
     k = ea / (n * j["bowden"])                                # N/m, measured along the drum-side line
     pre = pre_frac * f_cont0                                  # N on each line at rest (barrel adjuster)
     t_clutch = CLUTCH_LINE_FRACTION * brk0 * r_d             # drum torque at slip, set against the label
+    if BENCH_CLUTCH_NM is not None and cls_name == "W-max":
+        t_clutch = BENCH_CLUTCH_NM
     return dict(cls=cls_name, motor=m, tackle=n, r_p=r_p, r_d=r_d, line=c["line"], break_n=brk,
                 t_stall=t_stall, w_noload=w_noload, f_stall=f_stall, f_cont=f_cont, k=k, pre=pre,
                 t_clutch=min(t_clutch, 0.95 * t_stall), t_hold=c["hold"] * t_stall,
@@ -442,6 +473,7 @@ MASSES = os.environ.get("ROBOT_MASSES")   # variant: a JSON file {bone: kg per s
 def build():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     use_motor_case(MOTOR_SET)
+    use_bench_settings(BENCH_SET)
     with open(os.path.join(root, "cad", "skeleton.json")) as f:
         data = json.load(f)
     if MASSES:
