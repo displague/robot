@@ -57,13 +57,13 @@ void bench_safety_init(bench_safety_state_t *s, const bench_safety_config_t *cfg
     s->zero_i_count = 0U;
     s->ramp_current_a = 0.0f;
     s->has_tick = false;
-    s->has_rest_i = false;
-    s->last_rest_i_a = 0.0f;
+    s->rest_zero_ticks = 0U;
 }
 
 void bench_safety_set_calibrated(bench_safety_state_t *s, bool calibrated) {
     if (!s) return;
     s->calibrated = calibrated;
+    s->rest_zero_ticks = 0U;
     if (!calibrated) {
         bench_safety_disarm(s);
     }
@@ -118,7 +118,7 @@ bool bench_safety_set_command(
         bench_safety_disarm(s);
         return false;
     }
-    if (!s->has_rest_i || fabsf(s->last_rest_i_a) > 1.0f) {
+    if (s->rest_zero_ticks < 100U) {
         bench_safety_disarm(s);
         return false;
     }
@@ -248,8 +248,11 @@ void bench_safety_step(bench_safety_state_t *s, const bench_sensor_input_t *in) 
     if (!s->armed || !s->calibrated || s->fault != BENCH_FAULT_NONE || s->mode == BENCH_MODE_OFF) {
         s->out_duty = 0.0f;
         s->motor_enable = false;
-        s->has_rest_i = true;
-        s->last_rest_i_a = in->i_a;
+        if (abs_i <= 1.0f) {
+            s->rest_zero_ticks++;
+        } else {
+            s->rest_zero_ticks = 0U;
+        }
         return;
     }
 

@@ -75,14 +75,42 @@ bool bench_ds18b20_parse(const uint8_t scratchpad[9], float *out_temp_c);
 double bench_unwrap_i2c12(bench_unwrap_t *u, uint16_t raw12);
 double bench_unwrap_analog(bench_unwrap_t *u, int32_t raw_adc, float adc_min, float adc_max);
 
-/* Command parser: rejects non-finite numbers and malformed trailing text. */
+typedef struct {
+    double enc_gear_rad;
+    bool gear_valid;
+    uint16_t raw_enc_gear;
+    double enc_drum_rad;
+    bool drum_valid;
+    uint16_t raw_enc_drum;
+    int32_t raw_hx1;
+    float f1_n;
+    bool f1_valid;
+    uint64_t f1_us;
+    int32_t raw_hx2;
+    float f2_n;
+    bool f2_valid;
+    uint64_t f2_us;
+    float temp_can_c;
+    bool temp_can_valid;
+    uint64_t temp_can_us;
+    float temp_gear_c;
+    bool temp_gear_valid;
+    uint64_t temp_gear_us;
+} bench_slow_snapshot_t;
+
+/* Expire stale temperature (> 3 s) and load-cell (> 4 sample periods) readings. */
+void bench_expire_slow_snapshot(bench_slow_snapshot_t *snap, uint64_t now_us, int hx_rate_sps);
+
+/* Command parser: rejects non-finite numbers and malformed trailing text; optionally formats # OK / # ERR reply. */
 bool bench_parse_and_apply_command(
     const char *line,
     bench_safety_state_t *s,
     bench_cal_t *cal,
     uint64_t now_us,
     bool *out_hb_seen,
-    int *out_hx_rate_sps
+    int *out_hx_rate_sps,
+    char *reply,
+    size_t reply_sz
 );
 
 /* Format a docs/53 CSV row; invalid channels produce empty cells. */

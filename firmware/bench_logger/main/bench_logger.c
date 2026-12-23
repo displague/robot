@@ -61,30 +61,9 @@
 #define AS5600_ADDR        0x36
 #define AS5600_RAW_ANGLE   0x0C
 
-typedef struct {
-    double enc_gear_rad;
-    bool gear_valid;
-    uint16_t raw_enc_gear;
-    double enc_drum_rad;
-    bool drum_valid;
-    uint16_t raw_enc_drum;
-    int32_t raw_hx1;
-    float f1_n;
-    bool f1_valid;
-    int32_t raw_hx2;
-    float f2_n;
-    bool f2_valid;
-    float temp_can_c;
-    bool temp_can_valid;
-    uint64_t temp_can_us;
-    float temp_gear_c;
-    bool temp_gear_valid;
-    uint64_t temp_gear_us;
-} bench_slow_snapshot_t;
-
 static bench_cal_t g_cal = {
     .acs_zero_adc = 2048.0f,
-    .acs_a_per_count = 0.040f,
+    .acs_a_per_count = 0.0305f,
     .vbus_v_per_count = 0.0044f,
     .hx1_offset = 0.0f,
     .hx1_n_per_count = 0.001f,
@@ -97,6 +76,8 @@ static bench_cal_t g_cal = {
 static bench_safety_state_t g_safety;
 static adc_oneshot_unit_handle_t g_adc1;
 static QueueHandle_t g_log_queue;
+static QueueHandle_t g_reply_queue;
+static volatile int g_hx_rate_sps = 80;
 static portMUX_TYPE g_ow_mux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE g_snap_mux = portMUX_INITIALIZER_UNLOCKED;
 static bench_slow_snapshot_t g_snap;
@@ -251,11 +232,13 @@ static void sensor_task(void *arg) {
             g_snap.raw_hx1 = hx1;
             g_snap.f1_n = ((float)hx1 - g_cal.hx1_offset) * g_cal.hx1_n_per_count;
             g_snap.f1_valid = true;
+            g_snap.f1_us = now_us;
         }
         if (hx2_ok) {
             g_snap.raw_hx2 = hx2;
             g_snap.f2_n = ((float)hx2 - g_cal.hx2_offset) * g_cal.hx2_n_per_count;
             g_snap.f2_valid = true;
+            g_snap.f2_us = now_us;
         }
         if (tc_new) {
             g_snap.temp_can_c = tc;
@@ -324,8 +307,12 @@ static void log_task(void *arg) {
            "f1_n,f2_n,temp_can_c,temp_gear_c,raw_i_adc,raw_hx1,raw_hx2,raw_enc_gear,raw_enc_drum,raw_enc_lever,fault_code\n");
     bench_log_row_t row;
     char line[320];
+    char reply[64];
     while (1) {
-        if (xQueueReceive(g_log_queue, &row, portMAX_DELAY) == pdTRUE) {
+        while (xQueueReceive(g_reply_queue, reply, 0) == pdTRUE) {
+            fputs(reply, stdout);
+        }
+        if (xQueueReceive(g_log_queue, &row, pdMS_TO_TICKS(10)) == pdTRUE) {
             int n = bench_format_csv_row(line, sizeof(line), &row);
             if (n > 0) fwrite(line, 1, (size_t)n, stdout);
         }
@@ -360,8 +347,13 @@ static void control_task(void *arg) {
                 if (cmd_len > 0) {
                     cmd_buf[cmd_len] = '\0';
                     int hx_sps = 0;
-                    bench_parse_and_apply_command(cmd_buf, &g_safety, &g_cal, now_us, &hb_seen, &hx_sps);
-                    if (hx_sps > 0) gpio_set_level(PIN_HX_RATE, hx_sps >= 80 ? 1 : 0);
+                    char reply[64] = "";
+                    bench_parse_and_apply_command(cmd_buf, &g_safety, &g_cal, now_us, &hb_seen, &hx_sps, reply, sizeof(reply));
+                    if (reply[0] != '\0') xQueueSend(g_reply_queue, reply, 0);
+                    if (hx_sps > 0) {
+                        g_hx_rate_sps = (hx_sps >= 80) ? 80 : 10;
+                        gpio_set_level(PIN_HX_RATE, g_hx_rate_sps >= 80 ? 1 : 0);
+                    }
                     cmd_len = 0;
                 }
             } else if (cmd_len + 1 < sizeof(cmd_buf)) {
@@ -380,6 +372,7 @@ static void control_task(void *arg) {
         portENTER_CRITICAL(&g_snap_mux);
         snap = g_snap;
         portEXIT_CRITICAL(&g_snap_mux);
+        bench_expire_slow_snapshot(&snap, now_us, g_hx_rate_sps);
 
         bool temp_updated = (snap.temp_can_valid && snap.temp_can_us != last_seen_temp_us);
         if (temp_updated) {
@@ -484,6 +477,7 @@ void app_main(void) {
     i2c_driver_install(I2C_NUM_1, I2C_MODE_MASTER, 0, 0, 0);
 
     g_log_queue = xQueueCreate(64, sizeof(bench_log_row_t));
+    g_reply_queue = xQueueCreate(16, 64);
 
     gptimer_handle_t gpt = NULL;
     gptimer_config_t gt_cfg = {.clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP, .resolution_hz = 1000000};

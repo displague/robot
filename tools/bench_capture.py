@@ -177,19 +177,27 @@ def capture_serial(
     cmd: str | None = None,
     duration_s: float = 10.0,
     hb_interval_s: float = 0.25,
+    rest_wait_s: float = 0.15,
     date_str: str | None = None,
 ) -> tuple[str, str, int]:
-    """Drive a serial connection (real or mock) with periodic HB, optional CAL/cmd, and STOP on exit."""
+    """Drive a serial connection (real or mock) with CAL, 100 ms rest wait, HB, cmd, and STOP on exit."""
     captured: list[str] = []
     start = time.monotonic()
     last_hb = start - hb_interval_s
+    cmd_sent = cmd is None
+    cal_sent_at: float | None = None
     try:
         if cal is not None:
             ser.write((format_cal_command(cal) + "\n").encode("ascii"))
-        if cmd:
+            cal_sent_at = time.monotonic()
+        elif not cmd_sent:
             ser.write((cmd.strip() + "\n").encode("ascii"))
+            cmd_sent = True
         while True:
             now = time.monotonic()
+            if not cmd_sent and cal_sent_at is not None and (now - cal_sent_at) >= rest_wait_s:
+                ser.write((cmd.strip() + "\n").encode("ascii"))
+                cmd_sent = True
             if duration_s > 0 and (now - start) >= duration_s:
                 break
             if now - last_hb >= hb_interval_s:
@@ -198,9 +206,14 @@ def capture_serial(
             raw = ser.readline()
             if not raw:
                 if hasattr(ser, "eof") and ser.eof:
+                    if not cmd_sent:
+                        ser.write((cmd.strip() + "\n").encode("ascii"))
+                        cmd_sent = True
                     break
                 continue
             line = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+            if line.strip().startswith("# ERR"):
+                raise RuntimeError(f"Firmware refused command: {line.strip()}")
             captured.append(line)
     finally:
         try:

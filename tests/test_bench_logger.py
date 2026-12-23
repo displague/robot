@@ -73,8 +73,7 @@ class SafetyState(ctypes.Structure):
         ("zero_i_count", ctypes.c_uint32),
         ("ramp_current_a", ctypes.c_float),
         ("has_tick", ctypes.c_bool),
-        ("has_rest_i", ctypes.c_bool),
-        ("last_rest_i_a", ctypes.c_float),
+        ("rest_zero_ticks", ctypes.c_uint32),
     ]
 
 
@@ -98,6 +97,31 @@ class UnwrapStruct(ctypes.Structure):
         ("last_raw", ctypes.c_uint16),
         ("turns", ctypes.c_int32),
         ("rad", ctypes.c_double),
+    ]
+
+
+class SlowSnapshotStruct(ctypes.Structure):
+    _fields_ = [
+        ("enc_gear_rad", ctypes.c_double),
+        ("gear_valid", ctypes.c_bool),
+        ("raw_enc_gear", ctypes.c_uint16),
+        ("enc_drum_rad", ctypes.c_double),
+        ("drum_valid", ctypes.c_bool),
+        ("raw_enc_drum", ctypes.c_uint16),
+        ("raw_hx1", ctypes.c_int32),
+        ("f1_n", ctypes.c_float),
+        ("f1_valid", ctypes.c_bool),
+        ("f1_us", ctypes.c_uint64),
+        ("raw_hx2", ctypes.c_int32),
+        ("f2_n", ctypes.c_float),
+        ("f2_valid", ctypes.c_bool),
+        ("f2_us", ctypes.c_uint64),
+        ("temp_can_c", ctypes.c_float),
+        ("temp_can_valid", ctypes.c_bool),
+        ("temp_can_us", ctypes.c_uint64),
+        ("temp_gear_c", ctypes.c_float),
+        ("temp_gear_valid", ctypes.c_bool),
+        ("temp_gear_us", ctypes.c_uint64),
     ]
 
 
@@ -194,6 +218,7 @@ def fw_lib(tmp_path_factory):
     lib.bench_ds18b20_parse.restype = ctypes.c_bool
     lib.bench_unwrap_analog.argtypes = [ctypes.POINTER(UnwrapStruct), ctypes.c_int32, ctypes.c_float, ctypes.c_float]
     lib.bench_unwrap_analog.restype = ctypes.c_double
+    lib.bench_expire_slow_snapshot.argtypes = [ctypes.POINTER(SlowSnapshotStruct), ctypes.c_uint64, ctypes.c_int]
     lib.bench_parse_and_apply_command.argtypes = [
         ctypes.c_char_p,
         ctypes.POINTER(SafetyState),
@@ -201,6 +226,8 @@ def fw_lib(tmp_path_factory):
         ctypes.c_uint64,
         ctypes.POINTER(ctypes.c_bool),
         ctypes.POINTER(ctypes.c_int),
+        ctypes.c_char_p,
+        ctypes.c_size_t,
     ]
     lib.bench_parse_and_apply_command.restype = ctypes.c_bool
     lib.bench_format_csv_row.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(LogRowStruct)]
@@ -259,12 +286,13 @@ def test_item3_and_7_watchdog_and_1khz_fast_budget(fw_lib):
     st = SafetyState()
     fw_lib.bench_safety_init(ctypes.byref(st), ctypes.byref(cfg), 0)
     fw_lib.bench_safety_set_calibrated(ctypes.byref(st), True)
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(0, i_a=0.0)))
-    fw_lib.bench_safety_set_command(ctypes.byref(st), MODE_DUTY, 0.4, 30.0, 0)
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(1000)))
+    for k in range(105):
+        fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(k * 1000, i_a=0.0)))
+    assert fw_lib.bench_safety_set_command(ctypes.byref(st), MODE_DUTY, 0.4, 30.0, 105000) is True
+    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(106000)))
     assert st.motor_enable is True
     # Simulated hung loop (> 5 ms)
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(7000)))
+    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(113000)))
     assert st.fault == FAULT_WATCHDOG
     assert st.motor_enable is False and st.out_duty == 0.0
 
@@ -277,7 +305,9 @@ def test_item4_rejects_nan_inf_and_malformed_commands(fw_lib):
     fw_lib.bench_safety_set_calibrated(ctypes.byref(st), True)
 
     for bad in (b"DUTY nan", b"DUTY inf", b"DUTY -inf", b"DUTY 1.5", b"DUTY 0.5abc", b"ILIM nan 10", b"RAMP nan"):
-        assert fw_lib.bench_parse_and_apply_command(bad, ctypes.byref(st), ctypes.byref(cal), 1000, None, None) is False
+        rep = ctypes.create_string_buffer(64)
+        assert fw_lib.bench_parse_and_apply_command(bad, ctypes.byref(st), ctypes.byref(cal), 1000, None, None, rep, 64) is False
+        assert rep.value.startswith(b"# ERR ")
         assert st.armed is False
         assert st.motor_enable is False
         assert st.out_duty == 0.0
@@ -288,8 +318,9 @@ def test_item5_current_limit_starts_at_zero_caps_at_requested_and_detects_zero_c
     st = SafetyState()
     fw_lib.bench_safety_init(ctypes.byref(st), ctypes.byref(cfg), 0)
     fw_lib.bench_safety_set_calibrated(ctypes.byref(st), True)
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(0, i_a=0.0)))
-    assert fw_lib.bench_safety_set_command(ctypes.byref(st), MODE_CURRENT_LIMIT, 0.3, 15.0, 0) is True
+    for k in range(105):
+        fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(k * 1000, i_a=0.0)))
+    assert fw_lib.bench_safety_set_command(ctypes.byref(st), MODE_CURRENT_LIMIT, 0.3, 15.0, 105000) is True
     assert st.out_duty == 0.0
 
     # With 0.3 requested and 1 A read, duty starts near 0 and NEVER exceeds 0.3
@@ -311,8 +342,9 @@ def test_item6_pulsed_29a_1p6s_of_3p2s_trips_fault(fw_lib):
     st = SafetyState()
     fw_lib.bench_safety_init(ctypes.byref(st), ctypes.byref(cfg), 0)
     fw_lib.bench_safety_set_calibrated(ctypes.byref(st), True)
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(0, i_a=0.0)))
-    fw_lib.bench_safety_set_command(ctypes.byref(st), MODE_DUTY, 0.9, 30.0, 0)
+    for k in range(105):
+        fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(k * 1000, i_a=0.0)))
+    fw_lib.bench_safety_set_command(ctypes.byref(st), MODE_DUTY, 0.9, 30.0, 105000)
 
     # Pulse 29 A for 1.6 s, 5 A for 1.6 s, repeated -> must trip instead of cycling 60 s!
     tripped_at_s = None
@@ -332,65 +364,75 @@ def test_item8_refuses_to_arm_until_calibrated_and_rejects_bad_cal(fw_lib):
     cfg = fw_lib.bench_safety_default_config()
     st = SafetyState()
     cal = CalStruct()
+    rep = ctypes.create_string_buffer(64)
     fw_lib.bench_safety_init(ctypes.byref(st), ctypes.byref(cfg), 0)
     assert st.calibrated is False
-    assert fw_lib.bench_parse_and_apply_command(b"DUTY 0.4", ctypes.byref(st), ctypes.byref(cal), 1000, None, None) is False
-    assert st.armed is False and st.motor_enable is False
+    assert fw_lib.bench_parse_and_apply_command(b"DUTY 0.4", ctypes.byref(st), ctypes.byref(cal), 1000, None, None, rep, 64) is False
+    assert rep.value == b"# ERR DUTY uncalibrated\n"
 
-    # Bad CAL (1e-9 scale) -> rejected!
-    assert (
-        fw_lib.bench_parse_and_apply_command(
-            b"CAL 2048 1e-9 0.0044 0 0.001 0 0.001 410 3685",
-            ctypes.byref(st),
-            ctypes.byref(cal),
-            1500,
-            None,
-            None,
-        )
-        is False
-    )
-    assert st.calibrated is False
+    # Prior rest samples at old default zero (2048) while board's real zero is 2200
+    for k in range(1, 110):
+        fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(k * 1000, i_a=0.0, raw_adc=2200)))
 
-    # Valid 9-arg CAL -> calibrated = True, but still refuses to arm if rest current != ~0 A
-    assert (
-        fw_lib.bench_parse_and_apply_command(
-            b"CAL 2048 0.04 0.0044 0 0.001 0 0.001 410 3685",
-            ctypes.byref(st),
-            ctypes.byref(cal),
-            2000,
-            None,
-            None,
-        )
-        is True
-    )
-    assert st.calibrated is True
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(2000, i_a=1.5)))
-    assert fw_lib.bench_parse_and_apply_command(b"DUTY 0.4", ctypes.byref(st), ctypes.byref(cal), 2500, None, None) is False
+    # Bad CAL: wrong scale 0.005 (< 0.023) and wrong zero 2600 (> 2560) are rejected!
+    assert fw_lib.bench_parse_and_apply_command(b"CAL 2048 0.005 0.0044 0 0.001 0 0.001 410 3685", ctypes.byref(st), ctypes.byref(cal), 110000, None, None, rep, 64) is False
+    assert rep.value == b"# ERR CAL out-of-range\n"
+    assert fw_lib.bench_parse_and_apply_command(b"CAL 2600 0.0305 0.0044 0 0.001 0 0.001 410 3685", ctypes.byref(st), ctypes.byref(cal), 111000, None, None, rep, 64) is False
+    assert rep.value == b"# ERR CAL out-of-range\n"
 
-    # Rest current ~0 A -> arming succeeds, and CAL while armed is rejected!
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(3000, i_a=0.1)))
-    assert fw_lib.bench_parse_and_apply_command(b"DUTY 0.4", ctypes.byref(st), ctypes.byref(cal), 3500, None, None) is True
+    # Valid CAL for board zero 2200 clears rest_zero_ticks, so immediate DUTY is refused (# ERR DUTY not-at-rest)
+    assert fw_lib.bench_parse_and_apply_command(b"CAL 2200 0.0305 0.0044 0 0.001 0 0.001 410 3685", ctypes.byref(st), ctypes.byref(cal), 112000, None, None, rep, 64) is True
+    assert rep.value == b"# OK CAL\n"
+    assert fw_lib.bench_parse_and_apply_command(b"DUTY 0.4", ctypes.byref(st), ctypes.byref(cal), 113000, None, None, rep, 64) is False
+    assert rep.value == b"# ERR DUTY not-at-rest\n"
+
+    # After 100 ms of rest samples under the new calibration, DUTY succeeds and CAL while armed is refused
+    for k in range(114, 220):
+        fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(k * 1000, i_a=0.0, raw_adc=2200)))
+    assert fw_lib.bench_parse_and_apply_command(b"DUTY 0.4", ctypes.byref(st), ctypes.byref(cal), 220000, None, None, rep, 64) is True
+    assert rep.value == b"# OK DUTY\n"
     assert st.armed is True
-    assert (
-        fw_lib.bench_parse_and_apply_command(
-            b"CAL 2048 0.04 0.0044 0 0.001 0 0.001 410 3685",
-            ctypes.byref(st),
-            ctypes.byref(cal),
-            4000,
-            None,
-            None,
-        )
-        is False
+    assert fw_lib.bench_parse_and_apply_command(b"CAL 2200 0.0305 0.0044 0 0.001 0 0.001 410 3685", ctypes.byref(st), ctypes.byref(cal), 221000, None, None, rep, 64) is False
+    assert rep.value == b"# ERR CAL armed\n"
+
+
+def test_sensor_expiry_clears_stale_temp_and_load_cells(fw_lib):
+    snap = SlowSnapshotStruct(
+        f1_n=100.0,
+        f1_valid=True,
+        f1_us=1000000,
+        f2_n=50.0,
+        f2_valid=True,
+        f2_us=1000000,
+        temp_can_c=30.0,
+        temp_can_valid=True,
+        temp_can_us=1000000,
+        temp_gear_c=28.0,
+        temp_gear_valid=True,
+        temp_gear_us=1000000,
     )
+    # Within 50 ms at 80 SPS: load cells and temps stay valid
+    fw_lib.bench_expire_slow_snapshot(ctypes.byref(snap), 1040000, 80)
+    assert snap.f1_valid is True and snap.temp_can_valid is True
+
+    # Past 50 ms at 80 SPS (e.g. 60 ms): load cells expire, temps stay valid
+    fw_lib.bench_expire_slow_snapshot(ctypes.byref(snap), 1060000, 80)
+    assert snap.f1_valid is False and snap.f2_valid is False
+    assert snap.temp_can_valid is True and snap.temp_gear_valid is True
+
+    # Past 3 s: temperatures expire too
+    fw_lib.bench_expire_slow_snapshot(ctypes.byref(snap), 4100000, 80)
+    assert snap.temp_can_valid is False and snap.temp_gear_valid is False
 
 
 def test_simulated_clock_60s_two_core_timing_with_18ms_ds18b20_reads(fw_lib):
-    """Simulate Core 1 (1 kHz control, 60 us) + Core 0 (slow I2C/HX711 + 17.8 ms DS18B20 every 1 s) for 60 s."""
+    """Simulate Core 1 (1 kHz) + Core 0 (slow I2C/HX711 + DS18B20) over 60 s using assumed driver durations (not executing ESP-IDF code)."""
     cfg = fw_lib.bench_safety_default_config()
     st = SafetyState()
     fw_lib.bench_safety_init(ctypes.byref(st), ctypes.byref(cfg), 0)
     fw_lib.bench_safety_set_calibrated(ctypes.byref(st), True)
-    fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(0, i_a=0.0)))
+    for k in range(105):
+        fw_lib.bench_safety_step(ctypes.byref(st), ctypes.byref(_ok_input(k * 1000, i_a=0.0)))
     # Core 0 slow sensor task state
     core0_busy_until_us = 0
     last_temp_start_us = 0
@@ -401,7 +443,7 @@ def test_simulated_clock_60s_two_core_timing_with_18ms_ds18b20_reads(fw_lib):
     prev_control_us = 0
     armed_at_ms = None
 
-    for ms in range(1, 61001):
+    for ms in range(105, 61001):
         tick_start_us = ms * 1000
         # Core 0 slow task advances independently of Core 1
         if tick_start_us >= core0_busy_until_us:
@@ -419,7 +461,7 @@ def test_simulated_clock_60s_two_core_timing_with_18ms_ds18b20_reads(fw_lib):
         ctrl_done_us = tick_start_us + 60
         assert (ctrl_done_us - tick_start_us) < 1000
         dt = ctrl_done_us - prev_control_us
-        if ms > 1:
+        if ms > 105:
             max_control_dt_us = max(max_control_dt_us, dt)
         prev_control_us = ctrl_done_us
 
@@ -542,7 +584,7 @@ def test_items9_11_12_capture_empty_cells_analog_unwrap_and_firmware_to_bench_fi
     cal = {
         "load_cell_1": {"offset_counts": 0.0, "n_per_count": 0.001},
         "load_cell_2": {"offset_counts": 0.0, "n_per_count": 0.001},
-        "acs758": {"zero_adc": 2048.0, "a_per_count": 0.04},
+        "acs758": {"zero_adc": 2048.0, "a_per_count": 0.0305},
         "vbus_v_per_count": 0.0044,
         "analog_encoder": {"adc_min": 410.0, "adc_max": 3685.0},
     }
@@ -555,12 +597,19 @@ def test_items9_11_12_capture_empty_cells_analog_unwrap_and_firmware_to_bench_fi
         cmd="DUTY 0.5",
         duration_s=5.0,
         hb_interval_s=0.0,
+        rest_wait_s=0.0,
         date_str="20261223",
     )
     assert any(w.startswith("CAL ") for w in ser.written)
     assert "DUTY 0.5\n" in ser.written
     assert "HB\n" in ser.written
     assert ser.written[-1] == "STOP\n"
+
+    # Host stops with RuntimeError if firmware refuses a command (# ERR ...)
+    err_ser = MockSerial(["# ERR DUTY not-at-rest\n"])
+    with pytest.raises(RuntimeError, match="Firmware refused command"):
+        bc.capture_serial(err_ser, str(tmp_path / "err"), bc.build_sidecar("T1.R"), cmd="DUTY 0.5", rest_wait_s=0.0)
+    assert err_ser.written[-1] == "STOP\n"
 
     out_fit = tmp_path / "bench_fit.json"
     assert bf.main(["--logs", str(logs_dir), "--out", str(out_fit)]) == 0

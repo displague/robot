@@ -97,14 +97,41 @@ static bool at_end(const char *s) {
     return *s == '\0';
 }
 
+void bench_expire_slow_snapshot(bench_slow_snapshot_t *snap, uint64_t now_us, int hx_rate_sps) {
+    if (!snap) return;
+    const uint64_t temp_timeout_us = 3000000ULL;
+    const uint64_t hx_timeout_us = (hx_rate_sps >= 80) ? 50000ULL : 400000ULL;
+    if (snap->temp_can_valid && now_us >= snap->temp_can_us && (now_us - snap->temp_can_us) > temp_timeout_us) {
+        snap->temp_can_valid = false;
+    }
+    if (snap->temp_gear_valid && now_us >= snap->temp_gear_us && (now_us - snap->temp_gear_us) > temp_timeout_us) {
+        snap->temp_gear_valid = false;
+    }
+    if (snap->f1_valid && now_us >= snap->f1_us && (now_us - snap->f1_us) > hx_timeout_us) {
+        snap->f1_valid = false;
+    }
+    if (snap->f2_valid && now_us >= snap->f2_us && (now_us - snap->f2_us) > hx_timeout_us) {
+        snap->f2_valid = false;
+    }
+}
+
+static void set_reply(char *reply, size_t reply_sz, const char *msg) {
+    if (reply && reply_sz > 0) {
+        snprintf(reply, reply_sz, "%s\n", msg);
+    }
+}
+
 bool bench_parse_and_apply_command(
     const char *line,
     bench_safety_state_t *s,
     bench_cal_t *cal,
     uint64_t now_us,
     bool *out_hb_seen,
-    int *out_hx_rate_sps
+    int *out_hx_rate_sps,
+    char *reply,
+    size_t reply_sz
 ) {
+    if (reply && reply_sz > 0) reply[0] = '\0';
     if (!line || !s) return false;
     if (strcmp(line, "HB") == 0) {
         if (out_hb_seen) *out_hb_seen = true;
@@ -112,52 +139,78 @@ bool bench_parse_and_apply_command(
     }
     if (strcmp(line, "STOP") == 0) {
         bench_safety_disarm(s);
+        set_reply(reply, reply_sz, "# OK STOP");
         return true;
     }
     if (strncmp(line, "DUTY ", 5) == 0) {
         float d = 0.0f;
         if (!parse_strict_float(line + 5, &d, NULL) || fabsf(d) > 1.0f) {
+            set_reply(reply, reply_sz, "# ERR DUTY invalid-arg");
             return false;
         }
-        return bench_safety_set_command(s, BENCH_MODE_DUTY, d, s->cfg.max_current_a, now_us);
+        bool ok = bench_safety_set_command(s, BENCH_MODE_DUTY, d, s->cfg.max_current_a, now_us);
+        set_reply(reply, reply_sz, ok ? "# OK DUTY" : (!s->calibrated ? "# ERR DUTY uncalibrated" : (s->rest_zero_ticks < 100U ? "# ERR DUTY not-at-rest" : "# ERR DUTY faulted")));
+        return ok;
     }
     if (strncmp(line, "ILIM ", 5) == 0) {
         float d = 0.0f, ilim = 0.0f;
         const char *p = line + 5;
-        if (!parse_strict_float(p, &d, &p) || !parse_strict_float(p, &ilim, &p) || !at_end(p)) {
+        if (!parse_strict_float(p, &d, &p) || !parse_strict_float(p, &ilim, &p) || !at_end(p) || fabsf(d) > 1.0f || ilim <= 0.0f) {
+            set_reply(reply, reply_sz, "# ERR ILIM invalid-arg");
             return false;
         }
-        if (fabsf(d) > 1.0f || ilim <= 0.0f) return false;
-        return bench_safety_set_command(s, BENCH_MODE_CURRENT_LIMIT, d, ilim, now_us);
+        bool ok = bench_safety_set_command(s, BENCH_MODE_CURRENT_LIMIT, d, ilim, now_us);
+        set_reply(reply, reply_sz, ok ? "# OK ILIM" : (!s->calibrated ? "# ERR ILIM uncalibrated" : (s->rest_zero_ticks < 100U ? "# ERR ILIM not-at-rest" : "# ERR ILIM faulted")));
+        return ok;
     }
     if (strncmp(line, "RAMP ", 5) == 0) {
         float target_i = 0.0f;
         if (!parse_strict_float(line + 5, &target_i, NULL) || target_i <= 0.0f) {
+            set_reply(reply, reply_sz, "# ERR RAMP invalid-arg");
             return false;
         }
-        return bench_safety_set_command(s, BENCH_MODE_RAMP, 1.0f, target_i, now_us);
+        bool ok = bench_safety_set_command(s, BENCH_MODE_RAMP, 1.0f, target_i, now_us);
+        set_reply(reply, reply_sz, ok ? "# OK RAMP" : (!s->calibrated ? "# ERR RAMP uncalibrated" : (s->rest_zero_ticks < 100U ? "# ERR RAMP not-at-rest" : "# ERR RAMP faulted")));
+        return ok;
     }
     if (strncmp(line, "RATE ", 5) == 0) {
         float sps = 0.0f;
-        if (!parse_strict_float(line + 5, &sps, NULL)) return false;
+        if (!parse_strict_float(line + 5, &sps, NULL)) {
+            set_reply(reply, reply_sz, "# ERR RATE invalid-arg");
+            return false;
+        }
         if (out_hx_rate_sps) *out_hx_rate_sps = (sps >= 80.0f) ? 80 : 10;
+        set_reply(reply, reply_sz, "# OK RATE");
         return true;
     }
     if (strncmp(line, "CAL ", 4) == 0 && cal) {
-        if (s->armed) return false;
+        if (s->armed) {
+            set_reply(reply, reply_sz, "# ERR CAL armed");
+            return false;
+        }
         float vals[9];
         const char *p = line + 4;
         for (int i = 0; i < 9; i++) {
-            if (!parse_strict_float(p, &vals[i], &p)) return false;
+            if (!parse_strict_float(p, &vals[i], &p)) {
+                set_reply(reply, reply_sz, "# ERR CAL invalid-arg");
+                return false;
+            }
         }
-        if (!at_end(p)) return false;
-        /* Plausible range checks for ACS758-50B / 12-bit ADC / HX711 / AS5600 analog OUT */
-        if (vals[0] < 100.0f || vals[0] > 3995.0f) return false;       /* acs_zero_adc */
-        if (vals[1] < 0.005f || vals[1] > 0.200f) return false;        /* acs_a_per_count */
-        if (vals[2] < 0.001f || vals[2] > 0.050f) return false;        /* vbus_v_per_count */
-        if (vals[4] < 1e-5f || vals[4] > 1.0f) return false;           /* hx1_n_per_count */
-        if (vals[6] < 1e-5f || vals[6] > 1.0f) return false;           /* hx2_n_per_count */
-        if (vals[7] < 0.0f || vals[8] > 4095.0f || (vals[8] - vals[7]) < 500.0f) return false;
+        if (!at_end(p)) {
+            set_reply(reply, reply_sz, "# ERR CAL trailing-arg");
+            return false;
+        }
+        /* ACS758-50B (5V, 40 mV/A, 2.5V zero) * 0.66 divider -> 3.3V/4095 ADC:
+         * zero ~ 2048 +-25% [1536, 2560]; scale ~ 0.0305 A/count +-25% [0.023, 0.038]. */
+        if (vals[0] < 1536.0f || vals[0] > 2560.0f ||
+            vals[1] < 0.023f || vals[1] > 0.038f ||
+            vals[2] < 0.001f || vals[2] > 0.050f ||
+            vals[4] < 1e-5f || vals[4] > 1.0f ||
+            vals[6] < 1e-5f || vals[6] > 1.0f ||
+            vals[7] < 0.0f || vals[8] > 4095.0f || (vals[8] - vals[7]) < 500.0f) {
+            set_reply(reply, reply_sz, "# ERR CAL out-of-range");
+            return false;
+        }
         cal->acs_zero_adc = vals[0];
         cal->acs_a_per_count = vals[1];
         cal->vbus_v_per_count = vals[2];
@@ -168,8 +221,10 @@ bool bench_parse_and_apply_command(
         cal->analog_adc_min = vals[7];
         cal->analog_adc_max = vals[8];
         bench_safety_set_calibrated(s, true);
+        set_reply(reply, reply_sz, "# OK CAL");
         return true;
     }
+    set_reply(reply, reply_sz, "# ERR unknown-cmd");
     return false;
 }
 
