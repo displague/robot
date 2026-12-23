@@ -585,7 +585,7 @@ def fit_t6(
 
 def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, Any]:
     """T7: back-drive torque as a fraction of drum stall (or lower bound if never back-drives); creep at hold."""
-    hold_fracs, t_holds, creep_rates, all_hold_logs, creep_logs = [], [], [], [], []
+    hold_fracs, t_holds, creep_rates, bd_logs, creep_logs = [], [], [], [], []
     any_backdrove = False
     max_tested_tq = 0.0
 
@@ -599,7 +599,6 @@ def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, A
                 slope, _ = np.polyfit(d["t_s"][mask], d["enc_drum_rad"][mask], 1)
                 creep_rates.append(float(abs(slope)))
                 creep_logs.append(run.name)
-                all_hold_logs.append(run.name)
         else:
             mask = _valid_mask(d["t_s"], d["f1_n"], d["enc_drum_rad"])
             if np.count_nonzero(mask) < 3:
@@ -610,7 +609,7 @@ def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, A
             disp = np.abs(enc - float(np.median(enc[: min(5, len(enc))])))
             spd = np.abs(_window_speed(t, enc, min_dt=0.1))
             moving = (disp > 0.02) & (spd > 0.02)
-            all_hold_logs.append(run.name)
+            bd_logs.append(run.name)
             max_tested_tq = max(max_tested_tq, float(np.max(f)) * drum_r)
             if np.any(moving):
                 any_backdrove = True
@@ -626,8 +625,8 @@ def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, A
         if t_stall_nm and t_stall_nm > 0:
             hold_fracs = [max_tested_tq / t_stall_nm]
 
-    tq_stat = _stat(t_holds, all_hold_logs)
-    frac_stat = _stat(hold_fracs, all_hold_logs) if (t_stall_nm and t_stall_nm > 0) else None
+    tq_stat = _stat(t_holds, bd_logs)
+    frac_stat = _stat(hold_fracs, bd_logs) if (t_stall_nm and t_stall_nm > 0) else None
     if tq_stat:
         tq_stat["lower_bound"] = lower_bound
     if frac_stat:
@@ -813,9 +812,19 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
 
     ea_stat = _stat(ea_all, ea_all_logs)
     stretch_stat = None
-    if ea_stat and ea_stat["mean"] > 0:
+    stretch_source = None
+    if ea_c5:
+        stretch_vals = [(BRAID_200LB_LABEL_N / 4.0) / ea for ea in ea_c5 if ea > 0]
+        stretch_stat = _stat(stretch_vals, ea_c5_logs)
+        stretch_source = "cycle5"
+    elif ea_stat and ea_stat["mean"] > 0:
         stretch_vals = [(BRAID_200LB_LABEL_N / 4.0) / ea for ea in ea_all if ea > 0]
         stretch_stat = _stat(stretch_vals, ea_all_logs)
+        stretch_source = "all"
+    pfa_stat = _stat(damp_pfa, damp_pfa_logs)
+    bare_stat = _stat(damp_bare, damp_bare_logs)
+    damp_stat = pfa_stat or bare_stat
+    damp_source = "pfa" if pfa_stat else ("bare" if bare_stat else None)
     return {
         "ea_n": ea_stat,
         "ea_loading_n": _stat(ea_load, ea_load_logs),
@@ -823,9 +832,11 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
         "ea_cycle1_n": _stat(ea_c1, ea_c1_logs),
         "ea_cycle5_n": _stat(ea_c5, ea_c5_logs),
         "stretch_at_quarter_break": stretch_stat,
-        "line_damping_s": _stat(damp_bare, damp_bare_logs) or _stat(damp_pfa, damp_pfa_logs),
-        "line_damping_bare_s": _stat(damp_bare, damp_bare_logs),
-        "line_damping_pfa_s": _stat(damp_pfa, damp_pfa_logs),
+        "stretch_source": stretch_source,
+        "line_damping_s": damp_stat,
+        "line_damping_source": damp_source,
+        "line_damping_bare_s": bare_stat,
+        "line_damping_pfa_s": pfa_stat,
         "creep_mm_per_m_per_h": _stat(creep_vals, creep_logs),
     }
 
@@ -948,10 +959,22 @@ def fit_all(runs: list[BenchRun]) -> dict[str, Any]:
         settings["t_clutch_nm"] = {"value": st["mean"], "std": st["std"], "n": st["n"], "logs": st["logs"]}
     if t9.get("stretch_at_quarter_break"):
         st = t9["stretch_at_quarter_break"]
-        settings["stretch_at_quarter_break"] = {"value": st["mean"], "std": st["std"], "n": st["n"], "logs": st["logs"]}
+        settings["stretch_at_quarter_break"] = {
+            "value": st["mean"],
+            "std": st["std"],
+            "n": st["n"],
+            "logs": st["logs"],
+            "source": t9.get("stretch_source"),
+        }
     if t9.get("line_damping_s"):
         st = t9["line_damping_s"]
-        settings["line_damping_s"] = {"value": st["mean"], "std": st["std"], "n": st["n"], "logs": st["logs"]}
+        settings["line_damping_s"] = {
+            "value": st["mean"],
+            "std": st["std"],
+            "n": st["n"],
+            "logs": st["logs"],
+            "source": t9.get("line_damping_source"),
+        }
     if t7.get("hold_fraction"):
         st = t7["hold_fraction"]
         settings["hold_fraction"] = {

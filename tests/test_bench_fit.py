@@ -332,7 +332,9 @@ def test_t7_backdrive_hold_and_lower_bound_with_creep_logs(tmp_path):
     res = bf.fit_t7(bf.load_logs(str(tmp_path)), t_stall_nm=12.4)
     assert res["hold_fraction"]["mean"] == pytest.approx(0.30, abs=0.01)
     assert res["lower_bound"] is False
-    assert "T7.hold-20261223-01" in res["hold_fraction"]["logs"]
+    assert "T7.hold-20261223-01" not in res["hold_torque_nm"]["logs"]
+    assert "T7.hold-20261223-01" not in res["hold_fraction"]["logs"]
+    assert "T7.hold-20261223-01" in res["creep_rad_per_s"]["logs"]
 
     # Case 2: never back-drives -> lower bound
     tmp_lb = tmp_path / "lb"
@@ -432,6 +434,11 @@ def test_t9_load_unload_cycles_noisy_damping_and_pfa_separation(tmp_path):
     assert res["line_damping_bare_s"]["mean"] == pytest.approx(true_bk, rel=0.10)
     assert res["line_damping_pfa_s"]["mean"] == pytest.approx(0.045, rel=0.15)
     assert res["creep_mm_per_m_per_h"]["mean"] == pytest.approx(0.25, abs=0.02)
+    fit = bf.fit_all(bf.load_logs(str(tmp_path)))
+    assert fit["settings"]["line_damping_s"]["source"] == "pfa"
+    assert fit["settings"]["line_damping_s"]["value"] == pytest.approx(0.045, rel=0.15)
+    assert fit["settings"]["stretch_at_quarter_break"]["source"] == "cycle5"
+    assert fit["settings"]["stretch_at_quarter_break"]["value"] == pytest.approx((890.0 / 4.0) / true_ea_5, rel=0.02)
 
 
 def test_t10_crimp_proof_pass_fail(tmp_path):
