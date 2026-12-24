@@ -14,6 +14,7 @@ fn main() {
 
     let mut only: Option<Vec<String>> = None;
     let mut stiff = false;
+    let mut dump_trace: Option<PathBuf> = None;
     let mut kvs: Vec<(String, String)> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -25,6 +26,10 @@ fn main() {
             "--stiff-mini" => {
                 stiff = true;
                 i += 1;
+            }
+            "--dump-trace" => {
+                dump_trace = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
             }
             s if s.contains('=') => {
                 let (k, v) = s.split_once('=').unwrap();
@@ -38,14 +43,31 @@ fn main() {
         }
     }
 
+    let valid_scenes = ["stand", "push10", "push20", "push30", "push40", "shift", "onefoot", "step", "walk"];
+    if let Some(ref only_list) = only {
+        for s in only_list {
+            if !valid_scenes.contains(&s.as_str()) {
+                eprintln!("unsupported scene '{s}' (supported: {}; wind, chair/sit, sustained, 1kg, squat, getup, duo are Python-only)", valid_scenes.join(", "));
+                std::process::exit(2);
+            }
+        }
+    }
+
     let mut cfg = Config::default();
     for (k, v) in &kvs {
-        cfg.apply_kv(k, v).expect("apply kv");
+        if let Err(e) = cfg.apply_kv(k, v) {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
     }
     let repo = PathBuf::from(".");
     let masses = std::env::var("ROBOT_MASSES").ok().filter(|s| !s.is_empty()).map(PathBuf::from);
     let bundle = export_model_bundle(&repo, stiff, masses.as_deref()).expect("export model");
     let mut rig = Rig::new(&bundle, cfg).expect("rig");
+    if let Some(ref p) = dump_trace {
+        let f = std::fs::File::create(p).expect("create trace");
+        rig.trace = Some(std::io::BufWriter::new(f));
+    }
     let want = |k: &str| only.as_ref().map(|v| v.iter().any(|x| x == k)).unwrap_or(true);
 
     for key in ["stand", "push10", "push20", "push30", "push40", "shift", "onefoot", "step", "walk"] {
@@ -102,14 +124,41 @@ fn run_sweep(args: &[String]) {
                 i += 2;
             }
             "--jobs" => { jobs = args[i + 1].parse().unwrap(); i += 2; }
-            s => {
+            s if !s.starts_with('-') => {
                 let (name, rest) = s.split_once(':').unwrap_or((s, ""));
                 let kvs = rest.split_whitespace().map(|kv| {
-                    let (k, v) = kv.split_once('=').unwrap();
+                    let (k, v) = kv.split_once('=').unwrap_or_else(|| {
+                        eprintln!("bad config item '{kv}' (expected KEY=VAL)");
+                        std::process::exit(2);
+                    });
                     (k.to_string(), v.to_string())
                 }).collect();
                 cfgs.push((name.trim().to_string(), kvs));
                 i += 1;
+            }
+            other => {
+                eprintln!("unsupported sweep arg '{other}'");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    if scene != "step" && scene != "walk" {
+        eprintln!("unsupported --scene '{scene}' (supported: step, walk)");
+        std::process::exit(2);
+    }
+    for m in &models {
+        if m != "base" && m != "stiff" {
+            eprintln!("unsupported --models '{m}' (supported: base, stiff)");
+            std::process::exit(2);
+        }
+    }
+    for (_, kvs) in &cfgs {
+        let mut probe = Config::default();
+        for (k, v) in kvs {
+            if let Err(e) = probe.apply_kv(k, v) {
+                eprintln!("error: {e}");
+                std::process::exit(2);
             }
         }
     }

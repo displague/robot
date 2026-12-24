@@ -29,6 +29,7 @@ int shim_geom_id(const mjModel* m, const char* name) { return mj_name2id(m, mjOB
 int shim_actuator_id(const mjModel* m, const char* name) { return mj_name2id(m, mjOBJ_ACTUATOR, name); }
 int shim_tendon_id(const mjModel* m, const char* name) { return mj_name2id(m, mjOBJ_TENDON, name); }
 int shim_equality_id(const mjModel* m, const char* name) { return mj_name2id(m, mjOBJ_EQUALITY, name); }
+int shim_sensor_id(const mjModel* m, const char* name) { return mj_name2id(m, mjOBJ_SENSOR, name); }
 int shim_cnstr_equality(void) { return mjCNSTR_EQUALITY; }
 const char* shim_body_name(const mjModel* m, int id) { return mj_id2name(m, mjOBJ_BODY, id); }
 void shim_contact_force(const mjModel* m, const mjData* d, int id, double* f6) {
@@ -77,6 +78,11 @@ double* shim_subtree_com(mjData* d) { return d->subtree_com; }
 const double* shim_ten_length(const mjData* d) { return d->ten_length; }
 const double* shim_actuator_force(const mjData* d) { return d->actuator_force; }
 double* shim_xfrc_applied(mjData* d) { return d->xfrc_applied; }
+const double* shim_xquat(const mjData* d) { return d->xquat; }
+const double* shim_sensordata(const mjData* d) { return d->sensordata; }
+const int* shim_sensor_adr(const mjModel* m) { return m->sensor_adr; }
+const int* shim_sensor_dim(const mjModel* m) { return m->sensor_dim; }
+int shim_nsensordata(const mjModel* m) { return m->nsensordata; }
 int shim_get_eq_active(const mjData* d, int id) { return d->eq_active[id] ? 1 : 0; }
 void shim_set_eq_active(mjData* d, int id, int on) { d->eq_active[id] = on ? 1 : 0; }
 const int* shim_efc_type(const mjData* d) { return d->efc_type; }

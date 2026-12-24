@@ -13,6 +13,7 @@ pub struct Config {
     pub cp_ki: f64,
     pub cp_imax: f64,
     pub bal_tau: f64,
+    pub head_imu_gain: f64,
     pub dob_tau: f64,
     pub dob_max: f64,
     pub cop_margin_y: f64,
@@ -123,6 +124,7 @@ impl Default for Config {
             cp_ki: 0.5,
             cp_imax: 0.12,
             bal_tau: 0.03,
+            head_imu_gain: 0.0,
             dob_tau: 0.08,
             dob_max: 0.15,
             cop_margin_y: 0.03,
@@ -230,8 +232,9 @@ impl Config {
             "TP_A" => self.tp_a = v.parse().map_err(|_| format!("bad TP_A={v}"))?,
             "ROLL_KD" => self.roll_kd = v.parse().map_err(|_| format!("bad ROLL_KD={v}"))?,
             "BAL_TAU" => self.bal_tau = v.parse().map_err(|_| format!("bad BAL_TAU={v}"))?,
+            "HEAD_IMU_GAIN" => self.head_imu_gain = v.parse().map_err(|_| format!("bad HEAD_IMU_GAIN={v}"))?,
             "WALK_STEPS" => self.walk_steps = v.parse().map_err(|_| format!("bad WALK_STEPS={v}"))?,
-            _ => return Err(format!("unknown config key {k}")),
+            _ => return Err(format!("unsupported config key {k} (wind, chair/sit, getup, duo, and sensor overrides are Python-only)")),
         }
         Ok(())
     }

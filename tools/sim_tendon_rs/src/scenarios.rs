@@ -61,7 +61,7 @@ fn unloaded(r: &mut Rig, i: usize, timed_out: &mut bool) {
         let rm = r.md.xmat(r.pelvis);
         let roll = rm[6].atan2(rm[0]).to_degrees();
         if loads[i] < 0.1 * r.mass * 9.81
-            && e[0].abs() < 0.01
+            && (e[0] + r.lean_xy[0]).abs() < 0.01
             && r.com_v[0].abs() < 0.02
             && roll.abs() < 1.5
         {
@@ -459,7 +459,8 @@ impl StepCtx {
                     .min((self.big * self.big - d[1] * d[1]).max(0.0).sqrt())
                     - c0;
                 let h_to = r.md.xanchor(self.j_th[to])[2] - r.md.xanchor(self.j_ft[to])[2];
-                lo = (h_to - h).clamp(-0.05, 0.0);
+                let alpha = (r.lean_xy[0].abs() / 0.002).min(1.0);
+                lo = (h_to - h).clamp(-0.05, r.cfg.reach_0 * alpha);
                 press = lo;
             }
             let target = r.cfg.land_load * r.mass * 9.81;
@@ -470,8 +471,10 @@ impl StepCtx {
                 } else {
                     r.cfg.tp_press_rate
                 };
-                press = (press + rate * dt * ((target - load) / target).clamp(-1.0, 1.0))
-                    .clamp(lo, r.cfg.land_reach);
+                let err = (target - load) / target;
+                let alpha = (r.lean_xy[0].abs() / 0.002).min(1.0);
+                let step_ = err.clamp(0.0, 1.0) * alpha + err.clamp(-1.0, 1.0) * (1.0 - alpha);
+                press = (press + rate * dt * step_).clamp(lo, r.cfg.land_reach);
                 let mut reach = [r.cfg.reach_0; 2];
                 reach[to] = press;
                 let plan = self.planned_legs(r, f0, c0, reach, &off, [true, true]);
@@ -524,7 +527,7 @@ impl StepCtx {
             if !released
                 && g >= 1.0
                 && load < 0.1 * r.mass * 9.81
-                && r.com_f.unwrap()[0].abs() < 0.01
+                && (r.com_f.unwrap()[0] + r.lean_xy[0]).abs() < 0.01
                 && r.com_v[0].abs() < 0.02
             {
                 released = true;

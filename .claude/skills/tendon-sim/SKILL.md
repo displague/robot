@@ -29,6 +29,7 @@ ROBOT_WMAX=bldc ROBOT_WMAX_RATIO=35                  # the 5010 on another print
 `ROBOT_MASSES`, `ROBOT_TORSO_WORM`, `ROBOT_MOTORS`, `ROBOT_WMAX` and `ROBOT_SHOULDERS_LOW` are read by `export_mjcf`, so they also apply to `step_sweep.py`
 (its children inherit the environment) and `step_trace.py`. Running `export_mjcf.py` with any of them set rewrites
 `sim/robot.xml` as the variant: re-run it without them before committing, and check `git diff sim/robot.xml` is empty.
+Whenever `tools/sim_tendon.py` changes, run `python tools/sim_tendon_rs/parity_check.py --fast` (and `cargo test --release` in `tools/sim_tendon_rs`) to keep the Rust port in step.
 
 ## Motor and line ranges (D-040, docs/24)
 

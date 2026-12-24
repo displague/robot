@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::config::Config;
-use crate::mj::{ModelData, OBJ_ACTUATOR, OBJ_BODY, OBJ_EQUALITY, OBJ_GEOM, OBJ_JOINT, OBJ_TENDON};
+use crate::mj::{ModelData, OBJ_ACTUATOR, OBJ_BODY, OBJ_EQUALITY, OBJ_GEOM, OBJ_JOINT, OBJ_SENSOR, OBJ_TENDON};
 
 #[derive(Clone, Debug)]
 pub struct WinchParams {
@@ -167,6 +167,8 @@ pub struct Rig {
     pub w: Vec<Winch>,
     pub by_name: HashMap<String, usize>,
     pub pelvis: i32,
+    pub head: i32,
+    pub head_imu_sensors: [Option<(usize, usize)>; 3],
     pub feet: [i32; 2],
     pub floor: i32,
     pub root: i32,
@@ -210,6 +212,7 @@ pub struct Rig {
     pub v_prev: [f64; 2],
     pub dist: [f64; 2],
     pub lean: [f64; 2],
+    pub lean_xy: [f64; 2],
     pub dist_ref: [f64; 2],
     pub com_f: Option<[f64; 2]>,
     pub com_v: [f64; 2],
@@ -225,6 +228,7 @@ pub struct Rig {
     // Fall hook tracking (for step_sweep)
     pub phase: String,
     pub fell_phase: Option<String>,
+    pub trace: Option<std::io::BufWriter<std::fs::File>>,
 }
 
 impl Rig {
@@ -279,6 +283,16 @@ impl Rig {
             by_name.insert(name.clone(), idx);
         }
         let pelvis = md.name2id(OBJ_BODY, "pelvis");
+        let head = md.name2id(OBJ_BODY, "head");
+        let head_imu_sensors = [
+            "head_imu_quat",
+            "head_imu_gyro",
+            "head_imu_acc",
+        ]
+        .map(|n| {
+            let sid = md.name2id(OBJ_SENSOR, n);
+            if sid >= 0 { Some((md.sensor_adr(sid), md.sensor_dim(sid))) } else { None }
+        });
         let feet = [md.name2id(OBJ_BODY, "foot.L"), md.name2id(OBJ_BODY, "foot.R")];
         let floor = md.name2id(OBJ_GEOM, "floor");
         let root = md.body_rootid(pelvis);
@@ -299,6 +313,8 @@ impl Rig {
             w,
             by_name,
             pelvis,
+            head,
+            head_imu_sensors,
             feet,
             floor,
             root,
@@ -340,6 +356,7 @@ impl Rig {
             v_prev: [0.0, 0.0],
             dist: [0.0, 0.0],
             lean: [0.0, 0.0],
+            lean_xy: [0.0, 0.0],
             dist_ref: [0.0, 0.0],
             com_f: None,
             com_v: [0.0, 0.0],
@@ -353,6 +370,7 @@ impl Rig {
             ss_i: 0.0,
             phase: String::new(),
             fell_phase: None,
+            trace: None,
         };
         rig.reset();
         rig.md.forward();
@@ -462,6 +480,7 @@ impl Rig {
         self.v_prev = [0.0, 0.0];
         self.dist = [0.0, 0.0];
         self.lean = [0.0, 0.0];
+        self.lean_xy = [0.0, 0.0];
         self.dist_ref = [0.0, 0.0];
         self.com_f = None;
         self.com_v = [0.0, 0.0];
@@ -484,6 +503,26 @@ impl Rig {
     pub fn line_force(&self, t: i32) -> f64 {
         let hi = self.md.tendon_lengthspring(t)[1];
         (self.md.tendon_stiffness(t) * (self.md.ten_length(t) - hi)).max(0.0)
+    }
+
+    pub fn head_imu(&self) -> ([f64; 4], [f64; 3], [f64; 3]) {
+        let sd = self.md.sensordata();
+        let quat = if let Some((adr, _)) = self.head_imu_sensors[0] {
+            [sd[adr], sd[adr + 1], sd[adr + 2], sd[adr + 3]]
+        } else {
+            self.md.xquat(self.head)
+        };
+        let gyro = if let Some((adr, _)) = self.head_imu_sensors[1] {
+            [sd[adr], sd[adr + 1], sd[adr + 2]]
+        } else {
+            [0.0, 0.0, 0.0]
+        };
+        let acc = if let Some((adr, _)) = self.head_imu_sensors[2] {
+            [sd[adr], sd[adr + 1], sd[adr + 2]]
+        } else {
+            [0.0, 0.0, 9.81]
+        };
+        (quat, gyro, acc)
     }
 
     pub fn cop(&self) -> (Option<[f64; 2]>, [f64; 2]) {
@@ -655,10 +694,15 @@ impl Rig {
                     .clamp(-self.cfg.dob_max, self.cfg.dob_max);
             }
         }
-        let cp = [
+        let mut cp = [
             com_f[0] + self.dist[0] + self.com_v[0] / omega,
             com_f[1] + self.dist[1] + self.com_v[1] / omega,
         ];
+        if self.cfg.head_imu_gain != 0.0 {
+            let (_, hg, _) = self.head_imu();
+            cp[0] += self.cfg.head_imu_gain * hg[1];
+            cp[1] -= self.cfg.head_imu_gain * hg[0];
+        }
         if self.cfg.lean {
             let kx = dt / (self.cfg.lean_tau_x + dt);
             let ky = dt / (self.cfg.lean_tau + dt);
@@ -688,6 +732,7 @@ impl Rig {
         } else {
             0.0
         };
+        self.lean_xy = [if self.cfg.lean_lateral { lean[0] } else { 0.0 }, lean[1]];
         let want_q = if self.cfg.lean_stagger != 0.0 {
             -lean[1] / h * (1.0 - dy / self.cfg.lean_stagger).clamp(0.0, 1.0)
         } else {
@@ -975,6 +1020,20 @@ impl Rig {
         if self.fell_phase.is_none() && self.md.xmat(self.pelvis)[8] < 0.94 {
             let ph = self.phase.split(' ').next().unwrap_or("-").to_string();
             self.fell_phase = Some(ph);
+        }
+        if self.trace.is_some() {
+            use std::io::Write;
+            let t = self.md.time();
+            let e = self.total_energy();
+            let (_, loads) = self.cop();
+            let qp = self.md.qpos().to_vec();
+            if let Some(ref mut f) = self.trace {
+                let _ = write!(f, "{t:.6},{e:.12},{:.12},{:.12}", loads[0], loads[1]);
+                for q in qp {
+                    let _ = write!(f, ",{q:.12}");
+                }
+                let _ = writeln!(f);
+            }
         }
     }
 

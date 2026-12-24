@@ -8,6 +8,7 @@ pub const OBJ_GEOM: c_int = 3;
 pub const OBJ_ACTUATOR: c_int = 4;
 pub const OBJ_TENDON: c_int = 5;
 pub const OBJ_EQUALITY: c_int = 6;
+pub const OBJ_SENSOR: c_int = 7;
 pub const CNSTR_EQUALITY: c_int = 0;
 
 #[repr(C)]
@@ -36,6 +37,7 @@ extern "C" {
     fn shim_actuator_id(m: *const MjModel, name: *const c_char) -> c_int;
     fn shim_tendon_id(m: *const MjModel, name: *const c_char) -> c_int;
     fn shim_equality_id(m: *const MjModel, name: *const c_char) -> c_int;
+    fn shim_sensor_id(m: *const MjModel, name: *const c_char) -> c_int;
     fn shim_cnstr_equality() -> c_int;
     fn shim_body_name(m: *const MjModel, id: c_int) -> *const c_char;
     fn shim_contact_force(m: *const MjModel, d: *const MjData, id: c_int, f6: *mut c_double);
@@ -77,6 +79,11 @@ extern "C" {
     fn shim_ten_length(d: *const MjData) -> *const c_double;
     fn shim_actuator_force(d: *const MjData) -> *const c_double;
     fn shim_xfrc_applied(d: *mut MjData) -> *mut c_double;
+    fn shim_xquat(d: *const MjData) -> *const c_double;
+    fn shim_sensordata(d: *const MjData) -> *const c_double;
+    fn shim_sensor_adr(m: *const MjModel) -> *const c_int;
+    fn shim_sensor_dim(m: *const MjModel) -> *const c_int;
+    fn shim_nsensordata(m: *const MjModel) -> c_int;
     fn shim_get_eq_active(d: *const MjData, id: c_int) -> c_int;
     fn shim_set_eq_active(d: *mut MjData, id: c_int, on: c_int);
     fn shim_efc_type(d: *const MjData) -> *const c_int;
@@ -182,6 +189,7 @@ impl ModelData {
                 OBJ_ACTUATOR => shim_actuator_id(self.m, cname.as_ptr()),
                 OBJ_TENDON => shim_tendon_id(self.m, cname.as_ptr()),
                 OBJ_EQUALITY => shim_equality_id(self.m, cname.as_ptr()),
+                OBJ_SENSOR => shim_sensor_id(self.m, cname.as_ptr()),
                 _ => -1,
             }
         }
@@ -320,6 +328,19 @@ impl ModelData {
         let mut f6 = [0.0; 6];
         unsafe { shim_contact_force(self.m, self.d, idx, f6.as_mut_ptr()) };
         f6
+    }
+
+    pub fn sensor_adr(&self, sid: i32) -> usize { unsafe { *shim_sensor_adr(self.m).offset(sid as isize) as usize } }
+    pub fn sensor_dim(&self, sid: i32) -> usize { unsafe { *shim_sensor_dim(self.m).offset(sid as isize) as usize } }
+    pub fn nsensordata(&self) -> usize { unsafe { shim_nsensordata(self.m) as usize } }
+    pub fn sensordata(&self) -> &[f64] {
+        unsafe { std::slice::from_raw_parts(shim_sensordata(self.d), self.nsensordata()) }
+    }
+    pub fn xquat(&self, b: i32) -> [f64; 4] {
+        unsafe {
+            let p = shim_xquat(self.d).offset((4 * b) as isize);
+            [*p, *p.offset(1), *p.offset(2), *p.offset(3)]
+        }
     }
 }
 
