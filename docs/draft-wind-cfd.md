@@ -41,33 +41,38 @@ Every wind result in `docs/25-wind.md` and the static-walk wind checks uses MuJo
   - **Within 20%** of MuJoCo's `CdA` (`0.43 / 0.37 m^2`) and centre of drag (`0.95 / 0.88 m`): supports the MuJoCo drag model.
   - **More than 20% difference**: the wind maps in `docs/25-wind.md` and PR #7 need re-reading at the corrected force/moment; do **not** modify `sim/robot.xml` or `tools/sim_tendon.py`.
 
-## Step 3: Cube validation ($L = 0.50\text{ m}$, $U = 7\text{ m/s}$, $Re \approx 2.33 \times 10^5$)
+## Step 3: Validation (cube and circular cylinder at $U = 7\text{ m/s}$)
 
-- Mesh: `655,835` cells (`base_cell = 0.16 m`, `surf_levels = (3, 4)`, `wake_level = 2`), `1,200` iterations, `tail_spread = 6.6e-5`.
-- Measured: $F_x = 7.778\text{ N}$, $C_d A = 0.2646\text{ m}^2$, **$C_d = 1.058$**, $z_{\text{cop}} = 1.000\text{ m}$.
-- Published Hoerner (1965, Ch. 3) $C_d = 1.05$: **+0.78% error**, passing the $\pm 15\%$ validation gate.
+1. **Cube** ($L = 0.50\text{ m}$, $Re \approx 2.33 \times 10^5$, `655,835` cells, `1,200` iterations, `tail_spread = 0.007%`):
+   - Measured: $F_x = 7.778\text{ N}$, $C_d A = 0.2646\text{ m}^2$, **$C_d = 1.058$**, $z_{\text{cop}} = 1.000\text{ m}$.
+   - Published Hoerner (1965, Ch. 3) $C_d = 1.05$: **+0.78% error** (passes $\pm 15\%$ gate for sharp-edged bluff bodies).
+2. **Circular cylinder** ($D = 0.10\text{ m}$ spanning slip walls at $z = 1.0\text{ m}$, $Re \approx 4.67 \times 10^4$, `785,232` cells, `800` iterations, `tail_spread = 0.16%`, surface cell size $\approx 0.13 D$ matching the robot's `0.08–0.12 m` capsule limbs):
+   - Measured: $F_x = 16.669\text{ N}$, $C_d A = 0.5670\text{ m}^2$, **$C_d = 0.709$**, $z_{\text{cop}} = 1.000\text{ m}$.
+   - Published Hoerner (1965, Ch. 3) / Schlichting subcritical $C_d \approx 1.20$: **-40.9% error (FAILS the $\pm 15\%$ gate)**. Steady RANS with wall functions treats the smooth cylinder boundary layer as turbulent and delays separation.
 
 ## Step 4–6: Standing robot shell (`sim/robot.xml`, $U = 7\text{ m/s}$, $q = 29.4\text{ Pa}$)
 
 Exported the 17 standing shell bodies (`export_mjcf.SHELL` plus `foot.L/R`, excluding prop `chair_*` and gear/drum boxes) at `qpos0` resting on $z = 0$ ($z \in [0, 1.7425]\text{ m}$).
 
-- **Projected frontal area**:
-  - Head-on: **`0.4721 m^2`** (MuJoCo effective `CdA = 0.43 m^2`).
-  - Side-on: **`0.2100 m^2`** (MuJoCo effective `CdA = 0.37 m^2`, inflated because MuJoCo sums box-face drag on both arms and both legs without aerodynamic shadowing).
+- **Projected frontal area** (geometric area bracket, not a CFD drag claim):
+  - Head-on / tail-on: **`0.4721 m^2`** (MuJoCo effective `CdA = 0.430 m^2`, `0.431 m^2` on the same shell boxes).
+  - Side-on ($0^\circ$ exact alignment): **`0.2100 m^2`**; $15^\circ$ off side-on: **`0.2916 m^2`** (MuJoCo effective `CdA = 0.370 m^2`, `0.364 m^2` on the same shell boxes, because MuJoCo sums box-face drag on both arms and both legs without aerodynamic shadowing).
 
-| Case | Cells | Projected area ($\text{m}^2$) | Force at $7\text{ m/s}$ (N) | $C_d A$ ($\text{m}^2$) | $C_d$ | Centre of drag $z_{\text{cop}}$ (m) | Last-200-iter spread |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| MuJoCo head | — | — | 12.64 | 0.430 | — | 0.950 | — |
-| CFD `head_coarse` | 147,710 | 0.4721 | 15.13 | 0.515 | 1.090 | 0.893 | 0.07% |
-| CFD `head_medium` | 319,864 | 0.4721 | 13.73 | 0.467 | 0.989 | 0.896 | 0.29% |
-| **CFD `head_fine`** | **694,031** | **0.4721** | **13.42** | **0.456** | **0.967** | **0.893** | **0.16%** |
-| MuJoCo side | — | — | 10.88 | 0.370 | — | 0.880 | — |
-| **CFD `side_medium`** | **319,864** | **0.2100** | **4.32** | **0.147** | **0.700** | **0.833** | **1.98%** |
+| Case | Cells | Projected area ($\text{m}^2$) | Force at $7\text{ m/s}$ (N) | $C_d A$ ($\text{m}^2$) | $C_d$ | Centre of drag $z_{\text{cop}}$ (m) | Last-200-iter spread | Status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| MuJoCo head / tail | — | — | 12.64 | 0.430 | — | 0.950 | — | baseline |
+| CFD `tail_coarse` (`+90°`) | 147,710 | 0.4721 | 15.13 | 0.515 | 1.090 | 0.893 | 0.07% | converged (tailwind) |
+| CFD `tail_medium` (`+90°`) | 319,864 | 0.4721 | 13.73 | 0.467 | 0.989 | 0.896 | 0.29% | converged (tailwind) |
+| CFD `tail_fine` (`+90°`) | 694,031 | 0.4721 | 13.42 | 0.456 | 0.967 | 0.893 | 0.16% | converged (tailwind) |
+| **CFD `head_medium` (`-90°`, true headwind)** | **319,864** | **0.4721** | **13.68** | **0.465** | **0.985** | **0.902** | **0.06%** | **converged (headwind)** |
+| MuJoCo side | — | — | 10.88 | 0.370 | — | 0.880 | — | baseline |
+| CFD `side_medium` ($0^\circ$, left) | 319,864 | 0.2100 | 4.32 | 0.147 | 0.700 | 0.833 | 1.98% | **fails `< 1%` rule; cylinder failed** |
+| CFD `side_15_medium` ($15^\circ$ off) | 320,405 | 0.2916 | 5.86 | 0.199 | 0.684 | 0.833 | 0.19% | **cylinder failed** |
 
-### Comparison and impact on wind maps
+### Comparison and what is supported
 
-- **Headwind (supports MuJoCo within 20%)**: `head_fine` gives `CdA = 0.456 m^2` (**+6.1%** vs MuJoCo's `0.43 m^2`, mesh spread `0.456–0.515 m^2`, `2.3%` from medium to fine) and `z_cop = 0.893 m` (**-6.0%** vs `0.95 m`). Overturning moment about $z = 0$ is nearly identical ($0.456 \times 0.893 = 0.407$ vs $0.43 \times 0.95 = 0.4085\text{ m}^3$, `-0.3%`).
-- **Sidewind (differs by > 20% — wind maps need re-reading)**: `side_medium` gives `CdA = 0.147 m^2` (**-60.3%** vs MuJoCo's `0.37 m^2`) and `z_cop = 0.833 m` (**-5.3%** vs `0.88 m`). Because $F \propto C_d A \, U^2$, the same drag force occurs at $\sqrt{0.37 / 0.147} \approx 1.59\times$ higher wind speed: MuJoCo's `left`/`right` limits in `docs/25-wind.md` and PR #7 (`stand` `10 m/s`, `walk` `5–7 m/s`) are conservative by ~60% in force (~1.59x in speed) for the standing shell. Neither `sim/robot.xml` nor `tools/sim_tendon.py` was modified.
+- **Headwind / tailwind (caveated)**: True `head_medium` (`0.465 m^2`, `z_cop = 0.902 m`) and `tail_medium`/`tail_fine` (`0.467`/`0.456 m^2`, `z_cop = 0.896`/`0.893 m`) agree with MuJoCo's `0.43 m^2` and `0.95 m` within ~6–8%, with a `2.3%` medium-to-fine mesh spread on `CdA`. **Caveat**: the standing shell includes smooth capsule limbs, and the cylinder validation showed this steady RANS wall-function setup underpredicts smooth-cylinder drag by `40.9%` (`Cd = 0.709` vs `1.20`).
+- **Sidewind (not determined by this method)**: Because the cylinder validation failed (`-40.9%`), `side_medium` also failed the `< 1%` convergence rule (`1.98%`) on a single mesh, and `side_15_medium` shows a `38.9%` jump in projected area (`0.210 -> 0.292 m^2`) off exact alignment, the CFD sidewind `CdA` (`0.147` at `0°`, `0.199` at `15°`, `Cd ~ 0.68–0.70`) is **not determined by this method**. What is supported: MuJoCo sums both arms and both legs without shadowing (geometric projected area is `0.210–0.292 m^2` vs MuJoCo's `0.364–0.370 m^2`), so MuJoCo's sidewind drag is probably too high, though the size of that difference is not established here. Neither `sim/robot.xml` nor `tools/sim_tendon.py` was modified.
 
 ### What steady RANS with coarse walls cannot tell us
 
