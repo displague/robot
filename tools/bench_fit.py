@@ -165,7 +165,7 @@ def _effective_voltage(d: dict[str, np.ndarray]) -> np.ndarray:
     return np.where(has_duty, v * duty, v)
 
 
-def _geom(run: BenchRun, key: str, default: float) -> float:
+def _geom(run: BenchRun, key: str, default: float | None = None) -> float | None:
     g = run.meta.get("geometry") or {}
     val = g.get(key)
     return float(val) if val is not None else default
@@ -280,12 +280,20 @@ def fit_t2(
     mov_vals, mov_logs = [], []
     back_open_vals, back_open_logs = [], []
     back_short_vals, back_short_logs = [], []
+    missing_fields: set[str] = set()
 
     for run in runs:
         d = run.data
         sub = run.test.upper()
-        ratio = _geom(run, "ratio", DEFAULT_RATIO)
-        drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
+        ratio = _geom(run, "ratio")
+        drum_r_mm = _geom(run, "drum_r_mm")
+        if drum_r_mm is None:
+            missing_fields.add("drum_r_mm")
+            continue
+        if ratio is None and sub in ("T2.FORWARD", "T2.FWD", "T2", "T2.BACK", "T2.BACKDRIVEN", "T2.REVERSE"):
+            missing_fields.add("ratio")
+            continue
+        drum_r = drum_r_mm / 1000.0
         if sub in ("T2.FORWARD", "T2.FWD", "T2"):
             if kt is None:
                 continue
@@ -338,6 +346,7 @@ def fit_t2(
         "eta_moving": _stat(mov_vals, mov_logs),
         "backdrive_open_nm": _stat(back_open_vals, back_open_logs),
         "eta_backdriven_shorted": _stat(back_short_vals, back_short_logs),
+        "missing_fields": sorted(missing_fields),
     }
 
 
@@ -392,10 +401,15 @@ def fit_t3(runs: list[BenchRun]) -> dict[str, Any]:
 def fit_t4(runs: list[BenchRun]) -> dict[str, Any]:
     """T4: linear fit of line force vs speed at 12 V: intercepts, and speeds at 213 N and 210 N."""
     forces, speeds_mm_s, logs = [], [], []
-    drum_r_mm = DEFAULT_DRUM_R_MM
+    missing_fields: set[str] = set()
+    drum_r_mm: float | None = None
     for run in runs:
         d = run.data
-        drum_r_mm = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM)
+        r_mm = _geom(run, "drum_r_mm")
+        if r_mm is None:
+            missing_fields.add("drum_r_mm")
+            continue
+        drum_r_mm = r_mm
         v_mm_s = np.abs(_window_speed(d["t_s"], d["enc_drum_rad"])) * drum_r_mm
         mask = _valid_mask(d["f1_n"], v_mm_s)
         if not np.any(mask):
@@ -404,7 +418,7 @@ def fit_t4(runs: list[BenchRun]) -> dict[str, Any]:
         speeds_mm_s.append(float(np.median(v_mm_s[mask])))
         logs.append(run.name)
 
-    if len(forces) < 2:
+    if len(forces) < 2 or drum_r_mm is None:
         return {
             "noload_rpm": None,
             "stall_force_n": None,
@@ -412,6 +426,7 @@ def fit_t4(runs: list[BenchRun]) -> dict[str, Any]:
             "speed_at_213n_mm_s": None,
             "speed_at_210n_mm_s": None,
             "logs": sorted(set(logs)),
+            "missing_fields": sorted(missing_fields),
         }
     if len(forces) >= 3:
         (slope, v0), cov = np.polyfit(forces, speeds_mm_s, 1, cov=True)
@@ -447,9 +462,14 @@ def fit_t4(runs: list[BenchRun]) -> dict[str, Any]:
 def fit_t5(runs: list[BenchRun]) -> dict[str, Any]:
     """T5: slip torque at the setting, re-stick yes/no (uses gear encoder relative to drum)."""
     tq_vals, f_vals, restick_vals, logs = [], [], [], []
+    missing_fields: set[str] = set()
     for run in runs:
         d = run.data
-        drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
+        drum_r_mm = _geom(run, "drum_r_mm")
+        if drum_r_mm is None:
+            missing_fields.add("drum_r_mm")
+            continue
+        drum_r = drum_r_mm / 1000.0
         has_gear = np.any(np.isfinite(d["enc_gear_rad"]))
         has_drum = np.any(np.isfinite(d["enc_drum_rad"]))
         if has_gear and has_drum:
@@ -486,6 +506,7 @@ def fit_t5(runs: list[BenchRun]) -> dict[str, Any]:
         "t_clutch_nm": _stat(tq_vals, logs),
         "re_stick": all(restick_vals) if restick_vals else None,
         "re_stick_count": sum(1 for r in restick_vals if r),
+        "missing_fields": sorted(missing_fields),
     }
 
 
@@ -509,9 +530,14 @@ def _fit_thermal_limit(
     runs: list[BenchRun], kt: float | None, i0: float | None, stall_torque_motor_nm: float | None
 ) -> dict[str, Any]:
     currents, can_norm, gear_norm, logs = [], [], [], []
+    missing_fields: set[str] = set()
     for run in runs:
         d = run.data
-        room = float(run.meta.get("room_c", 25.0))
+        room_raw = run.meta.get("room_c")
+        if room_raw is None:
+            missing_fields.add("room_c")
+            continue
+        room = float(room_raw)
         shift = room - 25.0
         if not _is_settled(d["t_s"], d["temp_can_c"]):
             continue
@@ -530,7 +556,7 @@ def _fit_thermal_limit(
         logs.append(run.name)
 
     if len(currents) < 2:
-        return {"i_cont_a": None, "cont_fraction": None}
+        return {"i_cont_a": None, "cont_fraction": None, "missing_fields": sorted(missing_fields)}
 
     i2 = np.asarray(currents, dtype=float) ** 2
     i_limits = []
@@ -561,6 +587,7 @@ def _fit_thermal_limit(
     return {
         "i_cont_a": {"mean": i_cont, "std": i_std, "n": len(logs), "logs": sorted(set(logs))},
         "cont_fraction": cont_frac,
+        "missing_fields": sorted(missing_fields),
     }
 
 
@@ -586,12 +613,17 @@ def fit_t6(
 def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, Any]:
     """T7: back-drive torque as a fraction of drum stall (or lower bound if never back-drives); creep at hold."""
     hold_fracs, t_holds, creep_rates, bd_logs, creep_logs = [], [], [], [], []
+    missing_fields: set[str] = set()
     any_backdrove = False
     max_tested_tq = 0.0
 
     for run in runs:
         d = run.data
-        drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
+        drum_r_mm = _geom(run, "drum_r_mm")
+        if drum_r_mm is None:
+            missing_fields.add("drum_r_mm")
+            continue
+        drum_r = drum_r_mm / 1000.0
         sub = run.test.upper()
         if "HOLD" in sub or "CREEP" in sub:
             mask = _valid_mask(d["t_s"], d["enc_drum_rad"])
@@ -636,6 +668,7 @@ def fit_t7(runs: list[BenchRun], t_stall_nm: float | None = None) -> dict[str, A
         "hold_fraction": frac_stat,
         "creep_rad_per_s": _stat(creep_rates, creep_logs),
         "lower_bound": lower_bound,
+        "missing_fields": sorted(missing_fields),
     }
 
 
@@ -746,21 +779,30 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
     damp_pfa, damp_pfa_logs = [], []
     creep_vals, creep_logs = [], []
 
+    missing_fields: set[str] = set()
     for run in runs:
         d = run.data
         sub = run.test.upper()
-        line_len = _geom(run, "line_len_m", 1.0)
-        lever_line = _geom(run, "lever_line_mm", 0.0) / 1000.0
-        drum_r = _geom(run, "drum_r_mm", DEFAULT_DRUM_R_MM) / 1000.0
+        line_len = _geom(run, "line_len_m")
+        lever_mm = _geom(run, "lever_line_mm")
+        drum_mm = _geom(run, "drum_r_mm")
+        lever_line = (lever_mm / 1000.0) if lever_mm is not None else 0.0
+        drum_r = (drum_mm / 1000.0) if drum_mm is not None else 0.0
         guide = str((run.meta.get("geometry") or {}).get("guide") or "").lower()
         notes = str(run.meta.get("notes") or "").lower()
         cycle = (run.meta.get("setting") or {}).get("cycle")
 
         if sub in ("T9A", "T9.A", "T9.STRETCH"):
+            if line_len is None:
+                missing_fields.add("line_len_m")
+                continue
             if np.any(np.isfinite(d["enc_lever_rad"])) and lever_line > 0:
                 dl = np.abs(d["enc_lever_rad"]) * lever_line
-            else:
+            elif np.any(np.isfinite(d["enc_drum_rad"])) and drum_r > 0:
                 dl = np.abs(d["enc_drum_rad"]) * drum_r
+            else:
+                missing_fields.add("lever_line_mm" if np.any(np.isfinite(d["enc_lever_rad"])) else "drum_r_mm")
+                continue
             mask = _valid_mask(d["f1_n"], dl)
             if np.count_nonzero(mask) >= 2:
                 fs = d["f1_n"][mask]
@@ -798,10 +840,16 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
                         damp_bare.append(bk)
                         damp_bare_logs.append(run.name)
         elif sub in ("T9C", "T9.C", "T9.CREEP"):
+            if line_len is None:
+                missing_fields.add("line_len_m")
+                continue
             if np.any(np.isfinite(d["enc_lever_rad"])) and lever_line > 0:
                 dl_mm = np.abs(d["enc_lever_rad"]) * lever_line * 1000.0
-            else:
+            elif np.any(np.isfinite(d["enc_drum_rad"])) and drum_r > 0:
                 dl_mm = np.abs(d["enc_drum_rad"]) * drum_r * 1000.0
+            else:
+                missing_fields.add("lever_line_mm" if np.any(np.isfinite(d["enc_lever_rad"])) else "drum_r_mm")
+                continue
             mask = _valid_mask(d["t_s"], dl_mm)
             if np.count_nonzero(mask) >= 2:
                 hours = d["t_s"][mask] / 3600.0
@@ -838,6 +886,7 @@ def fit_t9(runs: list[BenchRun]) -> dict[str, Any]:
         "line_damping_bare_s": bare_stat,
         "line_damping_pfa_s": pfa_stat,
         "creep_mm_per_m_per_h": _stat(creep_vals, creep_logs),
+        "missing_fields": sorted(missing_fields),
     }
 
 
@@ -869,10 +918,18 @@ def fit_t11(runs: list[BenchRun]) -> dict[str, Any]:
     logs_by_guide: dict[str, list[str]] = {}
     by_angle: dict[str, list[float]] = {}
 
+    missing_fields: set[str] = set()
     for run in runs:
         d = run.data
-        guide = str((run.meta.get("geometry") or {}).get("guide") or "unknown")
-        wrap_deg = _geom(run, "wrap_deg", 90.0)
+        guide = (run.meta.get("geometry") or {}).get("guide")
+        wrap_deg = _geom(run, "wrap_deg")
+        if not guide:
+            missing_fields.add("guide")
+            continue
+        if wrap_deg is None:
+            missing_fields.add("wrap_deg")
+            continue
+        guide = str(guide)
         phi = math.radians(wrap_deg)
         if phi <= 0:
             continue
@@ -889,6 +946,7 @@ def fit_t11(runs: list[BenchRun]) -> dict[str, Any]:
     return {
         "by_guide": {g: _stat(vals, logs_by_guide[g]) for g, vals in sorted(by_guide.items())},
         "by_angle": {k: float(np.mean(vals)) for k, vals in sorted(by_angle.items())},
+        "missing_fields": sorted(missing_fields),
     }
 
 
