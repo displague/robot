@@ -150,6 +150,7 @@ TP_LAND_REACH = 0.0              # m: the centring starts the landed leg's press
                                  # floor (pressing an outward-leaning leg shoves the hip over the stance foot; docs/19)
 CENTRE_LOAD_LOOP = False         # regulate the centring's landed-leg press on LAND_LOAD instead of an open-loop 1 s ramp
 STAGE_B_KEEP_DS = False          # keep the balance loop in its two-foot branch during stage B until release/timeout
+STAGE_B_VMAX = False             # hold stage-B weight ramp g while lateral CoM speed toward `to` > 25 mm/s (resume < 15 mm/s)
 TP_KEEP_CROUCH = True            # TRANSFER_PLAN: the stance leg stays crouched through the next swing so a level landing
                                  # has reach to press with; the centring straightens it
 TP_SHIFT_FF = True               # the planned transfers feed the weight share's lateral move into the hip shift
@@ -1671,13 +1672,21 @@ def scenarios():
                 restore_rolls(to, dt)
                 r.step()
             nB = int(round(TP_B / dt))
-            released, t_rel, i = False, 0.0, 0
+            released, t_rel, i, v_hold = False, 0.0, 0, False
+            t_b0 = r.data.time
             w_to = [0.0, 0.0]
             w_to[it] = 1.0
             r._stage_b_ds = STAGE_B_KEEP_DS
             try:
                 while True:
-                    i += 1
+                    v_to = float(-r._com_v[0] if to == "R" else r._com_v[0])
+                    if STAGE_B_VMAX:
+                        if v_to > 0.025:
+                            v_hold = True
+                        elif v_to < 0.015:
+                            v_hold = False
+                    if not (STAGE_B_VMAX and v_hold and not released):
+                        i += 1
                     g = min(1.0, i / nB)
                     set_weight(tuple(0.5 + (w_to[j] - 0.5) * g for j in range(2)))
                     r.com_bias = np.asarray(bias(f1, s, r.weight), dtype=float)
@@ -1695,7 +1704,7 @@ def scenarios():
                     restore_rolls(to, dt)
                     r.step()
                     if (released and (straight >= 1.0 or (TP_KEEP_CROUCH and r.data.time - t_rel > 1.0))
-                            or i * dt > TP_B + 10.0):
+                            or r.data.time - t_b0 > TP_B + 10.0):
                         break
             finally:
                 r._stage_b_ds = False
