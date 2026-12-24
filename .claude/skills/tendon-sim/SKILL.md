@@ -65,10 +65,19 @@ The one-drive bench (ordered 2026-12) measures the W-max drive, its 200 lb line,
 each test (T0 to T11) to the constant it replaces and fixes the log format: `bench/logs/<test>-<yyyymmdd>-<nn>.csv`
 (columns `t_s, v_bus_v, duty, i_a, enc_motor_rad, enc_gear_rad, enc_drum_rad, enc_lever_rad, f1_n, f2_n,
 temp_can_c, temp_gear_c`) with a `.json` sidecar (test, geometry, load, setting, calibration). Results never edit
-`tendon_calc` or `export_mjcf` constants directly: `tools/bench_fit.py` (when written) turns the logs into
-`sim/bench_fit.json`, run as `ROBOT_MOTORS=sim/bench_fit.json:bench` (parts) and `ROBOT_BENCH=sim/bench_fit.json`
-(settings: clutch, stretch, damping, hold, rotor_J, guide mu). Defaults move only by a decision after the gauntlet
-runs on the bench case.
+`tendon_calc` or `export_mjcf` constants directly:
+
+```bash
+python tools/bench_fit.py [--logs bench/logs] [--out sim/bench_fit.json]
+ROBOT_MOTORS=sim/bench_fit.json:bench ROBOT_BENCH=sim/bench_fit.json python tools/sim_tendon.py
+```
+
+`tools/bench_fit.py` turns the logs into `sim/bench_fit.json`, prints a comparison table (measured against model
+and sourced range, flagging values outside range), and writes `motors.775_PLAN40` (run as
+`ROBOT_MOTORS=sim/bench_fit.json:bench`) plus a `settings` block (`t_clutch_nm`, `stretch_at_quarter_break`,
+`line_damping_s`, `hold_fraction`, `rotor_j`, `creep`, `guide_mu`), read by `tools/export_mjcf.py` when
+`ROBOT_BENCH=<file>` is set (default unset = no change; `guide_mu` is recorded for a follow-up `frictionloss`
+change). Defaults move only by a decision after the gauntlet runs on the bench case.
 
 ## Drive options off the model (desk calculations)
 
