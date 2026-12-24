@@ -44,9 +44,65 @@ one assumption nobody has questioned: that an unpowered W-max **holds** at 0.8 o
 
 Not on the list and needed:
 
-- **The printed W-max drive itself**: the 1:40 two-stage planetary, the 15 mm drum and the wave-spring drag
-  clutch have no generator in `cad/blender` (docs/02 names the clutch as a "next version"). Hub task
-  `bench-wmax-drive-print`. T1, T2, T6, T9 and the line tests run without it; T3, T4, T5, T7 and T8 need it.
+- **The printed W-max drive itself** (`cad/blender/winch_max.py`, `docs/img/winch_max.png`): generates the
+  split-housing 1:40 two-stage planetary (Stage 1: `S1=12, P1=18, R1=48`, `m=1.25 mm`, `Np=3`, `5.0:1`; Stage 2:
+  `S2=12, P2=36, R2=84`, `m=1.00 mm`, `Np=3`, `8.0:1`; exact `40.0:1`), 15 mm drum on a double-supported
+  `8 mm` steel shaft (`2 x 608-2RS`), separate keyed friction disc + `8 mm` clutch collar (`3 x M3` inserts
+  pressing `4 x` steel Belleville disc springs), dual `1:1` (`28:28`) AS5600 encoder idlers on `625ZZ`
+  bearings + `6 x 2.5 mm` magnet pockets, T3/T7 lock-pin holes, ceramic guide-ring exit, and the T11
+  `capstan_jig` (`20/45/90/180` deg). Print in PETG, 0.2 mm layers, 4 walls, 100 % infill on gears,
+  carriers, drum, friction disc and collar (25-30 % gyroid on housing sections, tailstock and jig).
+  Solid PETG masses from Blender: `winch_max_output_housing` 175.2 g, `winch_max_ring1` 103.9 g,
+  `winch_max_motor_plate` 70.1 g, `winch_max_ring2` 52.7 g, `winch_max_drum` 25.1 g, `winch_max_carrier2`
+  21.4 g, `winch_max_tailstock` 16.8 g, `winch_max_planet2` 14.0 g (x3), `winch_max_clutch_collar` 11.9 g,
+  `winch_max_carrier1` 11.7 g, `winch_max_clutch_collar` 11.6 g, `winch_max_tailstock` 11.6 g,
+  `winch_max_friction_disc` 10.6 g, `winch_max_as5600_bracket` 5.9 g (x2), `winch_max_thrust_collar` 3.4 g,
+  `winch_max_drum_enc` 2.8 g, `winch_max_gear_enc` 2.8 g, `winch_max_pressure_plate` 2.3 g,
+  `winch_max_planet1` 2.2 g (x3), `winch_max_sun1` 1.8 g, `capstan_jig` 43.0 g. Cross-section:
+  `docs/img/winch_max_section.png`.
+  - **Extra parts not on the bench order** (required for assembly): `1x 8 mm x 110 mm` steel output shaft,
+    `3x 5 mm x 16 mm` steel dowel pins (Stage 1), `3x 5 mm x 20 mm` steel dowel pins (Stage 2),
+    `2x 5 mm x 14 mm` steel dowel pins (encoder idlers), `4x 3 mm x 28 mm` steel cross-pins (`carrier2`,
+    `thrust_collar`, `friction_disc`, `clutch_collar`; retained by light press fit + Loctite 609/638 in the
+    8 mm shaft, with `carrier2`'s pin also captured inside `ring2`), `8x` Schnorr DIN 2093 Group 2
+    `18 x 8.2 x 0.7 mm` (`l0 = 1.25 mm`, `h0 = 0.55 mm`) steel Belleville disc springs (`2p x 4s` stack,
+    free length `7.80 mm` in an `8.4 mm` bay), `1x` steel `26 x 8.2 x 3 mm` pressure washer,
+    `2x M4 x 10 mm` screws (775 mount), `M3 x 12-16 mm` screws + `M3` heat-set inserts.
+  - **What a printed 1:40 PETG planetary cannot carry**:
+    - *Teeth*: at `T5` clutch slip (`4.45 N m`) and `1.2x` overload (`5.34 N m`), Stage 2 `12T` sun Lewis
+      bending stress is `12.2-14.6 MPa` (within PETG's `15 MPa` allowable = `50 MPa / 3.3`). At full 775 stall
+      (`14.4-24.8 N m`), Stage 2 sun stress reaches `39-68 MPa` and **will strip/shear PETG teeth** (do not
+      pin the clutch for `T7` above ~`6 N m`).
+    - *Output shaft, planet pins & spring*: a printed `7.9 mm` PETG shaft fails (`35 MPa` at `70 N`, `150 MPa`
+      bending + `46 MPa` torsion at `T5`), printed `4.9 mm` PETG Stage 2 pins fail (`43-50 MPa` at `T5`), and
+      a printed PETG wave spring flattens at ~`180-206 N` (~`68 MPa`) before reaching `T3`/`T5` preloads.
+      Steel shaft (`8 mm`), steel pins (`5 mm`), and steel Belleville washers are required.
+    - *Heat*: at `100 W` input (`eta ~ 0.50`), `50 W` of gear loss inside an enclosed PETG ring will soften
+      PETG above `60 C` on sustained runs.
+  - **T3 preload vs screw turns** (Schnorr DIN 2093 `18x8.2x0.7 mm`, `l0 = 1.25 mm`, `h0 = 0.55 mm`, `2p x 4s`,
+    DIN 2092 formula from first contact, counting **both** friction faces `18.17 + 11.27 = 29.44 mm` at
+    assumed `mu = 0.28`): `0.25 turns` -> `127 N` (`70 N` / `1.05 N m`), `0.48 turns` -> `242 N` (`133 N` /
+    `2.00 N m`), `0.75 turns` -> `364 N` (`200 N` / `3.00 N m`), `1.04 turns` -> `486 N` (`267 N` / `4.00 N m`);
+    target `T5` (`297 N` / `4.45 N m`) `1.18 turns` (`540 N`, `180 N` per M3 insert). **Set preload by
+    measured slip torque; turns are only a starting point because `mu = 0.28` is a guess.**
+  - **Torque path (motor to line, `T5 = 4.45 N m` / `297 N`)**:
+    | Joint | Method | Load at T5 | Capacity |
+    | --- | --- | --- | --- |
+    | `775` 5 mm shaft -> `sun1` | D-flat (0.5 mm) + M3 set screw | 0.223 N m (89 N, 3.0 MPa) | 15 MPa PETG |
+    | `sun1` -> `planet1` -> `carrier1` | `m=1.25` teeth + 3 x 5 mm steel pins | 0.556 N m (13.3 N/pin, 2.9 MPa) | 15 MPa PETG / 250 MPa steel |
+    | `carrier1` (`sun2`) -> `planet2` -> `carrier2` | `m=1.00` teeth + 3 x 5 mm steel pins | 4.45 N m (12.2 MPa tooth, 50.5 MPa pin) | 15 MPa PETG / 250 MPa steel |
+    | `carrier2` -> 8 mm steel shaft | 3 mm steel cross-pin (r=4..14 mm) | 4.45 N m (78.7 MPa pin, 8.2 MPa PETG) | 150 MPa steel / 15 MPa PETG |
+    | 8 mm steel shaft -> `friction_disc` + `thrust_collar` | 3 mm steel cross-pins | 4.45 N m (78.7 MPa pin, 8.2 MPa PETG) | 150 MPa steel / 15 MPa PETG |
+    | `friction_disc` + `thrust_collar` -> `drum` | Dual axial friction (`18.17 + 11.27 mm`, `mu=0.28`) | 4.45 N m at 540 N preload | 0.80 / 1.30 MPa PETG |
+    | `drum` -> 200 lb line | 1.6 mm anchor + knot counterbore | 297 N | >890 N braid |
+  - **Axial force loop (clutch at `540 N` preload; zero axial load on `608-2RS` bearings)**:
+    | Contact face | Radii (mm) | Stress at 540 N |
+    | --- | --- | --- |
+    | 8 mm shaft <-> `clutch_collar` (3 mm steel cross-pin) | r = 4.0 (pin), 4..14 (collar) | 38.2 MPa steel / 9.0 MPa PETG |
+    | `clutch_collar` (3 x M3) -> `pressure_plate` (steel washer) | r = 12.0 -> r = 4.1..13.0 | 3.0 MPa |
+    | `pressure_plate` -> `2p x 4s` Belleville (`18x8.2x0.7`) | r = 4.1..9.0 | 1450 N flat (>540 N) |
+    | Belleville -> `friction_disc` -> `drum` | r = 15.0..21.0 | 0.80 MPa PETG |
+    | `drum` -> `thrust_collar` <-> 8 mm shaft (3 mm pin) | r = 8.0..14.0 | 1.30 MPa PETG / 38.2 MPa steel |
 - **Logger firmware** for the ESP32-S3 writing the format below. Hub task `bench-logger-firmware`.
 - **A third I2C bus or a mux**: the AS5600 has one fixed address and the S3 has two I2C buses. Read the third
   encoder from the AS5600's analog OUT pin on an ADC input, or put it on the second S3. A TCA9548A is the clean fix
@@ -297,7 +353,7 @@ hold run on the bench case first; the model's defaults move only with a decision
 ## Not yet
 
 - No measurement. Every figure above is the model's or a source's.
-- The printed W-max drive, the logger firmware and the guide jig do not exist.
+- The logger firmware does not exist yet (`bench-logger-firmware`), and hardware delivery status is unconfirmed.
 - The N20, JGB37 and 5010 tests of `bench-load-tests` are not on this rig (none of those parts were ordered).
 - Whether the VNH5019 and the lumber were bought, and which parts come on 2026-12-10.
 
