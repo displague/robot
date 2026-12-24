@@ -106,12 +106,34 @@ def write_cube_stl(path: Path, size: float = 0.5, center: tuple[float, float, fl
     return size * size
 
 
+def write_cylinder_stl(path: Path, diameter: float = 0.10, length: float = 8.2, center: tuple[float, float, float] = (0.0, 0.0, 2.5), n_lon: int = 48) -> float:
+    """Closed circular cylinder spanning Y (cross-stream slip walls) at x=0, z=2.5."""
+    r = diameter / 2.0
+    hy = length / 2.0
+    cx, cy, cz = center
+    ring0 = [(cx + r * math.cos(2 * math.pi * j / n_lon), cy - hy, cz + r * math.sin(2 * math.pi * j / n_lon)) for j in range(n_lon)]
+    ring1 = [(cx + r * math.cos(2 * math.pi * j / n_lon), cy + hy, cz + r * math.sin(2 * math.pi * j / n_lon)) for j in range(n_lon)]
+    p0 = np.array([cx, cy - hy, cz])
+    p1 = np.array([cx, cy + hy, cz])
+    tris = []
+    for j in range(n_lon):
+        jn = (j + 1) % n_lon
+        tris.append([p0, ring0[jn], ring0[j]])
+        tris.append([ring0[j], ring0[jn], ring1[jn]])
+        tris.append([ring0[j], ring1[jn], ring1[j]])
+        tris.append([ring1[j], ring1[jn], p1])
+    _write_ascii_stl(path, np.array(tris, dtype=float))
+    # Domain y spans [-4, 4] (8.0 m), so exposed frontal area inside the domain is diameter * 8.0
+    return diameter * 8.0
+
+
 def write_robot_stl(path: Path, yaw_deg: float = 0.0) -> tuple[float, tuple[float, float]]:
     """Export standing shell geoms from sim/robot.xml, feet resting on z=0.
 
-    In sim/robot.xml, forward is -Y and left is -X (or +X); rotating by -90 deg
-    about Z maps forward (-Y) to +X (headwind inflow along +X), and yaw_deg=90
-    rotates to sidewind.
+    In sim/robot.xml, forward is -Y and left is +X. Rotating by -90 deg about Z
+    maps forward (-Y) to -X (facing into the +X inflow = headwind); yaw_deg=90
+    rotates +90 deg from headwind so +X inflow hits the left side; yaw_deg=180
+    is tailwind.
     """
     import mujoco
 
@@ -120,16 +142,23 @@ def write_robot_stl(path: Path, yaw_deg: float = 0.0) -> tuple[float, tuple[floa
     mujoco.mj_resetData(model, data)
     mujoco.mj_forward(model, data)
 
-    # Align robot forward (-Y in MuJoCo) with +X (streamwise inflow), plus yaw_deg
-    ang = math.radians(90.0 + yaw_deg)
+    # Align robot forward (-Y in MuJoCo) with -X (facing into +X inflow), plus yaw_deg
+    ang = math.radians(-90.0 + yaw_deg)
     Rz = np.array([
         [math.cos(ang), -math.sin(ang), 0.0],
         [math.sin(ang), math.cos(ang), 0.0],
         [0.0, 0.0, 1.0],
     ])
 
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import export_mjcf
+    shell_bases = frozenset(export_mjcf.SHELL) | {"foot"}
+
     all_tris = []
     for g in range(model.ngeom):
+        bname = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, model.geom_bodyid[g]) or ""
+        if bname.split(".")[0] not in shell_bases:
+            continue
         gtype = model.geom_type[g]
         if gtype == mujoco.mjtGeom.mjGEOM_PLANE:
             continue
@@ -581,7 +610,11 @@ def parse_forces(case_dir: Path, speed: float, area: float) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--case", choices=("cube", "head_coarse", "head_medium", "head_fine", "side_medium", "all"), default="cube")
+    ap.add_argument(
+        "--case",
+        choices=("cube", "cylinder", "head_coarse", "head_medium", "head_fine", "side_medium", "side_15_medium", "all"),
+        default="cube",
+    )
     ap.add_argument("--speed", type=float, default=7.0)
     ap.add_argument("--runs-dir", type=Path, default=Path("/tmp/wind-cfd-runs"))
     args = ap.parse_args()
@@ -598,10 +631,13 @@ def main() -> None:
         if name == "cube":
             area = write_cube_stl(stl, size=0.5, center=(0.0, 0.0, 1.0))
             build_case(cdir, stl, speed=args.speed, ground_slip=True, base_cell=0.16, surf_levels=(3, 4), wake_level=2)
+        elif name == "cylinder":
+            area = write_cylinder_stl(stl, diameter=0.10, length=8.2, center=(0.0, 0.0, 2.5))
+            build_case(cdir, stl, speed=args.speed, ground_slip=True, base_cell=0.21, surf_levels=(3, 4), wake_level=2)
         else:
-            yaw = 90.0 if name.startswith("side") else 0.0
+            yaw = 90.0 if name == "side_medium" else (105.0 if name == "side_15_medium" else 0.0)
             area, z_range = write_robot_stl(stl, yaw_deg=yaw)
-            base = {"coarse": 0.28, "medium": 0.21, "fine": 0.16}[name.split("_")[1]]
+            base = {"coarse": 0.28, "medium": 0.21, "fine": 0.16}[name.split("_")[-1]]
             build_case(cdir, stl, speed=args.speed, ground_slip=False, base_cell=base, surf_levels=(3, 4), wake_level=2)
             print(f"{name}: projected_area={area:.4f} m^2, z_range={z_range}")
         run_openfoam(cdir, np_cores=6)

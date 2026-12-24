@@ -15,13 +15,18 @@ def test_cube_stl_area():
 
 def test_robot_stl_excludes_props_and_measures_projected_area():
     with tempfile.TemporaryDirectory() as tmp:
-        head_area, head_z = wc.write_robot_stl(Path(tmp) / "head.stl", yaw_deg=0.0)
-        side_area, side_z = wc.write_robot_stl(Path(tmp) / "side.stl", yaw_deg=90.0)
+        head_stl = Path(tmp) / "head.stl"
+        side_stl = Path(tmp) / "side.stl"
+        head_area, head_z = wc.write_robot_stl(head_stl, yaw_deg=0.0)
+        side_area, side_z = wc.write_robot_stl(side_stl, yaw_deg=90.0)
         assert 1.65 <= head_z[1] <= 1.85
         assert abs(head_z[0]) < 1e-9
         assert abs(side_z[1] - head_z[1]) < 1e-6
-        assert 0.40 <= head_area <= 0.55
-        assert 0.15 <= side_area <= 0.28
+        assert abs(head_area - 0.4721) < 0.005
+        assert abs(side_area - 0.2100) < 0.005
+        # Verify headwind (yaw=0) faces -X (toes extend further toward -X than +X)
+        xs = [float(line.split()[1]) for line in head_stl.read_text().splitlines() if line.strip().startswith("vertex")]
+        assert abs(min(xs)) > abs(max(xs))
 
 
 def test_build_case_and_parse_forces():
