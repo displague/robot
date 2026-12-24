@@ -1,6 +1,6 @@
 # Held-feet transfer and centring plan (`step-on-held-feet`)
 
-Status: **Plan only** (baseline, traces, and control-law proposal before code changes; `NOSLIP` default, `sim/robot.xml`, and teacher data unchanged).
+Status: **Plan (corrected after review)** (`NOSLIP` default, `sim/robot.xml`, and teacher data unchanged).
 
 ## Open draft overlap
 
@@ -23,10 +23,10 @@ where `<cfg>` is `"default: "`, `"held: NOSLIP=5"`, or `"hard: NOSLIP=5 FLOOR_MU
 | --- | --- | --- | --- | --- |
 | `step` | `default` | **42/42** | 42/42 | Matches |
 | `step` | `held` (`NOSLIP=5`) | **42/42** | 23/42 → 40/42 | `TP_PRESS_FROM_LANDED=True` and `TP_SETTLE="load"` are now on by default (D-064) |
-| `step` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **36/42** | 40/42 | D-064 defaults + 7-mass grid includes `775_small`, `bldc`, `bldc_layout` |
-| `walk` | `default` | **40/42** | 42/42 | `775_layout` at `0.110 m` fails `Fw2g` on current `main` |
-| `walk` | `held` (`NOSLIP=5`) | **25/42** | 16/42 → 23/42 | Within P-045 scatter (`11–24`) on current `main` |
-| `walk` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | 13/42 | 7-mass grid (`775_layout`, `775_small`, `bldc`, `worm` all `0/6`) |
+| `step` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **36/42** | 40/42 | Different grid rows: `docs/25` used 3 mass sets (`20kg`, `775`, `worm`, `docs/23`); current grid uses 7 mass sets (`775_small`, `bldc`, `bldc_layout` added later, where `F4g` and `F7` fail) |
+| `walk` | `default` | **40/42** | 42/42 | Regression on `775_layout 0.110 m` (`base` and `stiff` fail `Fw2g`): `d810620` passed `2/2`, `0b40825` (D-064, turning `TP_PRESS_FROM_LANDED` on by default) dropped `base@775_layout 0.110 m` to `Fw2g` (`1/2`) |
+| `walk` | `held` (`NOSLIP=5`) | **25/42** | 16/42 → 23/42 | Different grid rows (7 mass sets vs 3); `25/42` is within P-045 scatter (`11–24`) |
+| `walk` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | 13/42 | Different grid rows (7 mass sets vs 3: `775_layout`, `775_small`, `bldc`, `worm` all `0/6`) |
 
 ### Per-row baseline results (`base` 0.090/0.100/0.110, then `stiff` 0.090/0.100/0.110)
 
@@ -84,51 +84,45 @@ where `<cfg>` is `"default: "`, `"held: NOSLIP=5"`, or `"hard: NOSLIP=5 FLOOR_MU
 - `bldc_layout` (3/6, worst 5 mm): `Fw3g:+3,+3,+3,-4,-80  S:+3,+4,+4,+3,+3  Fw3g:+3,+5,+5,+2,-78  S:+3,+3,+3,+3,+3  Fw3g:+3,+4,+4,+1,+0  S:+3,+4,+2,+5,+3`
 - `worm` (0/6): `Fw3g:+5,+3,+4,-1,-57  Fw4g:+5,+3,+5,+5,+81  Fw2g:+6,+9,-216,-1,-126  Fw2g:+5,+3,+0,-81,+4  Fw2g:+5,+4,+0,-146,-3  F4g:+5,-2,-149,-1,-124`
 
-## Traces of failing rows (`tools/step_trace.py`)
+## Traces of failing rows (`tools/step_trace.py` + `0.02 s` diagnostics)
 
 ### 1. `F4g` (`step`, `hard`: `base@775_small`, `STEP_LEN=0.09`, `NOSLIP=5 FLOOR_MU=0.4`)
 
-- `t=15.12 s`: `R` placed 97 mm ahead (`ankle R (-93, -95, 60)`).
-- `t=15.20..18.00 s` (`TP_SETTLE="load"`): `R` load bounces `29 -> 0 -> 25 -> 0 -> 162 -> 6 -> 44 -> 0 N` while `R` ankle drifts to `(-134, -57, 62)`. The `TP_SETTLE` gate (`load > LAND_LOAD*W` and `|v| < 0.02` for `0.3 s`) never clears and times out at `3.0 s`.
-- `t=18.20..23.60 s` (stage A + B): at `t=23.60`, `loads = 86/195 N`, `e = (18, 6) mm`, `v = (-70, 10) mm/s`.
-- `t=23.80 s`: trailing foot `L` unloads to `0/266 N` (`z=66 mm`) **before** the lift gate (`load < 0.1*W and |e_x| < 10 mm and |v_x| < 20 mm/s`) clears (`e_x=7`, `v_x=-80`). Because `L` load drops below `GROUND_LOAD*W` while `r.swing` is still `None`, `soles()` marks `L` ungrounded (`single = True`), `SWING_CLEAR` abducts `L`, and the CoM shoots past `R` (`e_x = -12 -> -144 -> -904 mm`, `pelvis roll -> 180 deg`).
-- `t=34.12 s`: `transfer done: loads 56/0 N, NOT released`, followed by `lift gate timed out` and fall (`t=63.4 s`).
+- **Settle (`t=15.30..18.30 s`)**: `TP_SETTLE="load"` keeps `r.weight` on `L`. `press` starts at `-2.9 mm` (`lo=-6.9 mm`) and **saturates at `LAND_REACH=20.0 mm`** from `t=17.10..18.30 s`, while measured `h_to` only reaches `861.8 mm` (`5.6 mm` below `h_plan=867.4 mm`, tendon/joint sag). `R` load bounces `0..47.8 N` and `grd[1]` flips `True`/`False`, so the `0.3 s` settle gate (`load > LAND_LOAD*W` and `|v| < 0.02`) never clears and hits the `3.0 s` timeout.
+- **Stage B (`0.02 s` window `t=23.74..23.98 s`)**: `g` advances on the clock to `w=(0.05, 0.95)` while `e_x=30.6 mm`, `v_x=-23.3 mm/s`. At `t=23.76 s`, `load_L=9.4 N` drops under `GROUND_LOAD*W` and `grd` flips to `[False, True]` with `r.swing=None`. **At that exact sample**, `hip_shift` jumps `-6.34 -> -8.67 deg` (`e_x` jumps `30.6 -> 33.1 -> 37.5 mm`); two samples later (`t=23.80..23.96 s`), `v_x` grows **after** the unload (`-22.8 -> -27.8 -> -49.4 -> -86.3 -> -120.7 mm/s`), leading to `NOT released` and `lift gate timed out`.
 
 ### 2. `Fw3g` (`walk`, `held`: `base@775`, `STEP_LEN=0.09`, `NOSLIP=5`)
 
-- `w2 transfer` (`t=30.00..39.90 s`) also hits the `3.0 s` `TP_SETTLE` timeout (`loads 14..26 N`), then recovers during stage A+B.
-- `w3 transfer` (`t=44.50..59.50 s`): `R` lands at `t=44.09 s` (`(-92, -278, 65)`). During `TP_SETTLE`, `R` load stays `0..27 N` (one spike `97 N` at `46.00`) while the single-support loop shifts `ankle R x` from `-92` to `-83 mm`; `TP_SETTLE` times out at `t=47.50 s` (`load 7 N`).
-- At `t=52.50 s`, `loads = 22/237 N`, `e_x = 23 mm`, `v_x = -24 mm/s`; at `t=53.00 s`, `L` unloads to `0/269 N` (`z=66 mm`) with `released=False`, triggering the same uncommanded single-support collapse (`e_x -> -919 mm`, `lift gate timed out`).
+- **Settle (`t=44.10..47.50 s`)**: `press` starts at `-4.9 mm` (`lo=-4.9 mm`) and **saturates at `LAND_REACH=20.0 mm`** from `t=47.10..47.50 s` (`h_plan=854.1 mm`, `h_to=857.8 mm`). `grd[1]` flips `True`/`False` (`0..56.9 N`) and `TP_SETTLE` hits the `3.0 s` timeout at `load 6.9 N`.
+- **Stage B (`0.02 s` window `t=52.64..52.80 s`)**: `g` advances on the clock to `w=(0.07, 0.93)` while `e_x=24.8 mm`, `v_x=-29.0 mm/s`. At `t=52.66 s`, `load_L=9.2 N` drops under `GROUND_LOAD*W` and `grd` flips `[False, True]` with `r.swing=None`. **At that exact sample**, `hip_shift` jumps `-7.49 -> -9.40 deg` (`e_x` jumps `24.8 -> 30.5 -> 38.0 mm`), and two samples later (`t=52.70..52.80 s`) `v_x` grows **after** the unload (`-29.5 -> -34.6 -> -49.9 -> -72.9 mm/s`), ending in `lift gate timed out`.
 
 ### 3. `F7` (`step`, `hard`: `stiff@bldc`, `STEP_LEN=0.10`, `NOSLIP=5 FLOOR_MU=0.4`)
 
-- `transfer_plan` completes cleanly at `t=25.44 s` (`loads 0/197 N, released`). `L` lands at `t=29.66 s`.
-- `7 centre` (`t=29.80..45.70 s`): `centre_plan` has **no load loop**; it ramps `press` open-loop from `r0` to `REACH_0` over `1.0 s` and waits up to `3.0 s` for `load > 0.15*W`. `L` carries only `0..21 N` (`< 29.4 N`), so `centre_plan` times out at `t=32.8 s` and shifts `weight` to `(0.5, 0.5)` with `L` still carrying `5..15 N` vs `182..191 N` on `R`.
-- When both knees straighten (`t=40.70..41.30 s`), `L` loses contact (`0 N` at `t=41.50`), `R` slides on `FLOOR_MU=0.4` (`-118 -> -97 mm`), and the robot falls in phase 7 (`t=45.7 s`).
+- `transfer_plan` completes at `t=25.44 s` (`loads 0/197 N, released`). `L` lands at `t=29.66 s`.
+- `7 centre` (`t=29.80..45.70 s`): `centre_plan` has **no load loop**; it ramps `press` open-loop from `r0` to `REACH_0` over `1.0 s` and waits up to `3.0 s` for `load > 0.15*W`. `L` carries `0..21 N` (`< 29.4 N`), times out at `t=32.8 s`, and shifts `weight` to `(0.5, 0.5)` with `L` still at `5..15 N` vs `182..191 N` on `R`. When both knees straighten (`t=40.70..41.30 s`), `L` lifts off (`0 N` at `t=41.50 s`), `R` slides on `FLOOR_MU=0.4`, and the robot falls (`t=45.7 s`).
 
 ## Cause
 
-Two gaps in the current transfer and centring controllers:
-1. **Unregulated landing load & lateral CoM coupling (`F4g`, `Fw3g`)**: `TP_SETTLE` only integrates `press` toward `LAND_LOAD` without holding the lateral CoM over the stance foot (`weight` stays near `(1, 0)` / `(0, 1)`, `restore_rolls` is blocked below `0.3*W`), so the landed foot bounces below `GROUND_LOAD` and leaves the balance loop in single support. Then stage B shifts `weight` to `(0, 1)` open-loop, unloading the trailing foot to `0 N` before `|e_x|` and `|v_x|` settle inside the lift gate.
+1. **Clock-driven stage-B weight ramp (`F4g`, `Fw3g`)**: `g` in stage B advances on the clock (`TP_B=3.0 s`) regardless of `e_x`, `v_x`, or trailing load, unloading the trailing foot below `GROUND_LOAD` while `r.swing=None` and `|e_x|` / `|v_x|` are outside the lift gate; `soles()` drops `_grounded`, `hip_shift` jumps, and `v_x` blows up after unload.
 2. **Open-loop `centre_plan` press (`F7`)**: `centre_plan` never regulates `press` on the landed foot's load, so on stiffer/lower-friction runs the landed foot carries `< 15 N` when both knees straighten and lifts off.
+3. **Settle saturation (`TP_SETTLE`)**: `press` saturates at `LAND_REACH=20.0 mm` while `grd` flips on `0..48 N`; addressed in stage D only if stages B and C leave settle-limited failures.
 
-## Control-law plan (real-robot sensors only)
+## Sensors and simulator truth
 
-Sensors used (no simulator truth):
-- **Foot vertical loads** (`r.cop()[1]`): sole corner load cells / calibrated FSRs (D-044).
-- **CoM lateral offset and velocity** (`r._com_f[0]`, `r._com_v[0]` via `r.com_est()`): pelvis IMU + joint encoders + kinematics.
-- **Joint angles & leg geometry**: joint encoders (`qpos`) + forward kinematics.
+- `r.com_est()` returns the simulator's `subtree_com` and `r.cop()` returns the simulator's contact forces (`mj_contactForce`) standing in for pelvis IMU + joint kinematics and sole load cells, as everywhere else in `tools/sim_tendon.py`.
+- Passing in this simulation does not establish robustness to real sensor noise, calibration error, or latency. No new truth signals are added.
 
-Proposed changes in `tools/sim_tendon.py`:
-1. **Closed-loop `TP_SETTLE` load control with lateral CoM hold**:
-   - During `TP_SETTLE`, keep `r.weight` on the stance foot (lateral CoM held over stance) while driving `press` with a proportional-integral load loop against `LAND_LOAD * m * g` (not stopping at a `0.3 s` timeout with `< LAND_LOAD`), and allow `restore_rolls` once `load > GROUND_LOAD * m * g` so the landed leg aligns with the parallelogram as soon as it is grounded.
-2. **Closed-loop trailing-foot unload / stage-B CoM gate**:
-   - In stage B, gate the weight-share ramp (and trailing-leg shortening) on `|e_x|` and `|v_x|` so the trailing foot is not driven to `0 N` while `|v_x|` is still high, and actively command the trailing leg's `reach` / `press` difference to unload the trailing foot to `< 0.1 * m * g` only after the leading foot carries `> 0.8 * m * g` and lateral CoM is settled (`|e_x| < 10 mm`, `|v_x| < 20 mm/s`).
-3. **Closed-loop press in `centre_plan`**:
-   - Replace the open-loop `1.0 s` press in `centre_plan` with the same `LAND_LOAD` load loop before shifting `weight` to `(0.5, 0.5)` and straightening both knees.
+## Staged build plan (each behind its own flag, default `False`, own commit)
+
+- **Stage A (Scatter measurement)**: run `walk/held` (`NOSLIP=5`) and `walk/hard` (`NOSLIP=5 FLOOR_MU=0.4`) under two small declared perturbations each (e.g. initial yaw/pitch or mass perturbation) to measure baseline scatter per row.
+- **Stage B (`CENTRE_LOAD_LOOP`, default `False`)**: replace the open-loop `1.0 s` press in `centre_plan` with the `LAND_LOAD` load loop (`TP_PRESS_CATCHUP` / `TP_PRESS_RATE` clipped to `[r0, LAND_REACH]`) until `load > LAND_LOAD*W` and `|v| < 0.02` for `0.3 s` (or `3.0 s` timeout). Test on `step/hard` and `walk/hard`.
+- **Stage C (`STAGE_B_GATE`, default `False`)**: gate the stage-B weight-share ramp `g` with hysteresis:
+  - **Hold** advancing `g` when `|e_x| > 0.025 m` or `|v_x| > 0.035 m/s` or `load_trail < 0.12 * W`.
+  - **Resume** advancing `g` when `|e_x| < 0.015 m` and `|v_x| < 0.025 m/s` and `load_trail > 0.15 * W`.
+  - **Timeout**: bounded at `TP_B + 5.0 s` (and `transfer_plan` hard cap `TP_B + 10.0 s`) so the share cannot stall forever; at `g >= 1.0` or timeout, if `load_trail < 0.1 * W and |e_x| < 0.01 and |v_x| < 0.02`, release (`r.swing = frm`); otherwise exit cleanly on timeout.
+- **Stage D**: only if `TP_SETTLE` saturation (`LAND_REACH=20 mm` / `grd` bouncing) still causes failures after B and C.
 
 ## Acceptance, scatter, and regression criteria
 
-- **Success**: `42/42` on both `step` and `walk` grids with `NOSLIP=5` and with `NOSLIP=5 FLOOR_MU=0.4` (all 7 mass sets × 2 models × 3 step lengths).
-- **Scatter vs real gain**: measure scatter with repeated perturbed runs (e.g. small initial yaw/pitch or mass perturbations across 5 seeds); a change is only accepted if all 42 variants stand consistently across seeds, not a single lucky tuning point (P-045 scatter was `11–24/42`).
-- **Must not get worse**: `step` and `walk` `default` (no `NOSLIP`) grids (`>= 42/42` on `step`, `>= 40/42` — target `42/42` — on `walk`), full gauntlet (`tools/sim_tendon.py`), and random pushes (`>= 199/200`).
+- **Success**: goal `42/42` on `step` and `walk` with `NOSLIP=5` and `NOSLIP=5 FLOOR_MU=0.4`; keep a stage flag only if its net gain exceeds the measured Stage-A scatter.
+- **Must not get worse**: `step/default`, `walk/default`, full gauntlet (`tools/sim_tendon.py`), and random pushes (`>= 199/200`).
