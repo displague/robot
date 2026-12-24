@@ -1305,3 +1305,39 @@ was not compiled (no ESP-IDF toolchain installed here).
   sidecars (including `terminals`, `fan`, and `cycle`).
 - **`tests/test_bench_logger.py`:** host tests compiling `bench_safety.c` with `gcc` and running
   `tools/bench_fit.py` on a simulated capture.
+## P-084 (2026-12-23) Generator for the bench W-max drive and T11 capstan jig
+
+> bench-wmax-drive-print: generator for the bench W-max drive (printed 1:40 planetary, 15 mm drum, wave-spring clutch) and T11 capstan jig, with Blender verification tests, render, skill update and docs/53 rig numbers.
+
+Produced:
+- `cad/blender/winch_max.py`: parametric generator for the 775-powered 1:40 two-stage planetary (`S1=12, P1=18, R1=48` at `m=1.25 mm`, `S2=12, P2=36, R2=84` at `m=1.00 mm`, `Np=3`), 15 mm drum, 3-wave PETG clutch spring, 3 x M3 preload cap, 6 x 2.5 mm magnet pockets + AS5600 seats, T3/T7 lock-pin holes, ceramic guide-ring exit, and T11 `capstan_jig` (`20/45/90/180` deg).
+- `tools/test_winch_max.py`: Blender verification script checking planetary math, 775/bearing/magnet/insert dimensions, zero BVH interference in assembled pose, and zero non-manifold edges across all 10 re-imported STLs.
+- `docs/img/winch_max.png`, `cad/blender/render.py` (`PART_WORDS`), `tools/mass_rollup.py` (`IGNORE`), `.claude/skills/cad-generators/SKILL.md`, and `docs/53-bench-test-plan.md` (STL list, print settings, masses, T3 preload table, and plain PETG stall/thermal limits).
+
+## P-085 (2026-12-23) Redesign W-max drive for assembly, steel shaft/pins/springs, and insertion-path tests
+
+> PR 4 review: split housing into bolted sections with located joints, separate keyed friction disc, steel 8 mm output shaft on two 608 bearings, steel 5 mm planet pins, steel Belleville clutch springs, exposed dual AS5600 seats, insertion-path check for every part in assembly order, drum free-rotation check, strength checks, and extra parts list.
+
+Produced:
+- `cad/blender/winch_max.py`: split housing into `winch_max_motor_plate`, `winch_max_ring1`, `winch_max_ring2`, `winch_max_output_housing`, and `winch_max_tailstock`; moved `winch_max_friction_disc` and `8 mm` `winch_max_clutch_collar` east of `winch_max_drum` with `4x` DIN 2093 `18 x 8.2 x 1.0 mm` steel Belleville springs on an `8 mm x 95 mm` steel shaft; added `5 mm` steel dowel pin bores in `carrier1`/`carrier2` and `1:1` (`28:28`) AS5600 encoder idlers (`winch_max_drum_enc`, `winch_max_gear_enc`).
+- `tools/test_winch_max.py`: added `check_assembly_insertion_order` (sweeps every part including 3 planets/stage, bearings, steel pins, shaft, preload screws, and 775 motor), `check_drum_turns_freely` (`0..330 deg`), and `check_strength`.
+- Updated `docs/53-bench-test-plan.md`, `cad/blender/render.py`, `tools/mass_rollup.py`, and re-rendered `docs/img/winch_max.png`.
+
+## P-086 (2026-12-23) Torque-path & axial-force tables, cross-pins, pressure plate, thrust collar, and <=1 mm insertion sweep
+
+> PR 4 second review: write torque-path and axial-force tables in docs/53 and check them in tests; add D-flat on sun1, 3 mm steel cross-pins on carrier2/thrust_collar/friction_disc/clutch_collar, pressure_plate, thrust_collar, 2p x 4s 18x8.2x0.7 Belleville spring stack, T3 lock hole in ring2, west-pin/east-AS5600 encoder pods, <=1 mm insertion sweep including pins/magnets/AS5600 PCBs, and axial cross-section render.
+
+Produced:
+- `docs/53-bench-test-plan.md`: Torque-path table (motor to line at T5), axial-force loop table (873 N clutch preload), updated `2p x 4s` `18x8.2x0.7 mm` Belleville turns table (`0.75/1.43/2.14/2.85/3.17` turns), and updated extra parts list.
+- `cad/blender/winch_max.py`: added D-flat on `sun1`, `3.1 mm` cross-pin bores/slots on `carrier2`/`thrust_collar`/`friction_disc`/`clutch_collar`, `winch_max_thrust_collar`, `winch_max_pressure_plate`, `winch_max_as5600_bracket`, `T3` lock hole in `ring2` over `carrier2` web, and west-pin / east-AS5600 separation.
+- `tools/test_winch_max.py`: `<= 1 mm` insertion-path sweep across all 51 components (including steel cross-pins, encoder pins, magnets, AS5600 PCBs), torque-path & axial-loop stress checks, and `belleville_turns_table()` validation.
+- `docs/img/winch_max.png` and `docs/img/winch_max_section.png` (axial cross-section).
+
+## P-087 (2026-12-23) Dual friction faces, DIN 2092 Belleville curve, free-stack clearance, and four cross-pins
+
+> PR 4 third review: count both friction faces (friction_disc + thrust_collar), give spring stack free length plus clearance, compute turns from DIN 2092 disc-spring formula on Schnorr 18x8.2x0.7 mm, list 4 cross-pins + retention, and add tests for dual-face slip torque, free-stack fit, and turns table match.
+
+Produced:
+- `cad/blender/winch_max.py`: `spring_stack_len = 8.4 mm` (`7.80 mm` free + `0.60 mm` clearance), `spring_free_length_mm()`, and `belleville_turns_table()` using DIN 2092 + both rubbing faces (`18.17 + 11.27 = 29.44 mm` -> `127/242/364/486/540 N` at `0.25/0.48/0.75/1.04/1.18` turns).
+- `tools/test_winch_max.py`: added free-stack bay fit check, dual-face slip torque vs tooth limit check, and turns-table match against `docs/53`.
+- `docs/53-bench-test-plan.md`: updated preload, torque-path, axial-loop tables, and `4x 3 mm x 28 mm` cross-pins + retention.
