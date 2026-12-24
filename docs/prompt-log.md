@@ -1384,3 +1384,15 @@ second solver.
   for round limbs.
 - Head-on CdA 0.465 m^2 against the model's 0.43 (tentative, for that reason); side-on not determined (docs/56).
   `sim/robot.xml` is unchanged.
+
+---
+
+## P-092 (2026-12-24) Step and walk with the feet held
+
+From the hub task `step-on-held-feet` (not an owner prompt): make the step and walk grids stand with contact creep
+removed (`NOSLIP=5`), also at `FLOOR_MU=0.4`.
+
+- Not met. `docs/57-held-feet-transfer.md`: all seven mass sets measured three times, two falls traced, four remedies
+  tried. `TP_B=6 ROLL_KD=0.5` helps the walk (24.7 to 28.7, slippery 11.0 to 21.7 of 42) and costs the slippery step
+  (36.3 to 33.0), so no default changed.
+- `tools/sim_tendon.py` keeps `CENTRE_LOAD_LOOP`, `STAGE_B_KEEP_DS` and `STAGE_B_VMAX` as off flags.
