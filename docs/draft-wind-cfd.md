@@ -46,3 +46,30 @@ Every wind result in `docs/25-wind.md` and the static-walk wind checks uses MuJo
 - Mesh: `655,835` cells (`base_cell = 0.16 m`, `surf_levels = (3, 4)`, `wake_level = 2`), `1,200` iterations, `tail_spread = 6.6e-5`.
 - Measured: $F_x = 7.778\text{ N}$, $C_d A = 0.2646\text{ m}^2$, **$C_d = 1.058$**, $z_{\text{cop}} = 1.000\text{ m}$.
 - Published Hoerner (1965, Ch. 3) $C_d = 1.05$: **+0.78% error**, passing the $\pm 15\%$ validation gate.
+
+## Step 4–6: Standing robot shell (`sim/robot.xml`, $U = 7\text{ m/s}$, $q = 29.4\text{ Pa}$)
+
+Exported the 17 standing shell bodies (`export_mjcf.SHELL` plus `foot.L/R`, excluding prop `chair_*` and gear/drum boxes) at `qpos0` resting on $z = 0$ ($z \in [0, 1.7425]\text{ m}$).
+
+- **Projected frontal area**:
+  - Head-on: **`0.4721 m^2`** (MuJoCo effective `CdA = 0.43 m^2`).
+  - Side-on: **`0.2100 m^2`** (MuJoCo effective `CdA = 0.37 m^2`, inflated because MuJoCo sums box-face drag on both arms and both legs without aerodynamic shadowing).
+
+| Case | Cells | Projected area ($\text{m}^2$) | Force at $7\text{ m/s}$ (N) | $C_d A$ ($\text{m}^2$) | $C_d$ | Centre of drag $z_{\text{cop}}$ (m) | Last-200-iter spread |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| MuJoCo head | — | — | 12.64 | 0.430 | — | 0.950 | — |
+| CFD `head_coarse` | 147,710 | 0.4721 | 15.13 | 0.515 | 1.090 | 0.893 | 0.07% |
+| CFD `head_medium` | 319,864 | 0.4721 | 13.73 | 0.467 | 0.989 | 0.896 | 0.29% |
+| **CFD `head_fine`** | **694,031** | **0.4721** | **13.42** | **0.456** | **0.967** | **0.893** | **0.16%** |
+| MuJoCo side | — | — | 10.88 | 0.370 | — | 0.880 | — |
+| **CFD `side_medium`** | **319,864** | **0.2100** | **4.32** | **0.147** | **0.700** | **0.833** | **1.98%** |
+
+### Comparison and impact on wind maps
+
+- **Headwind (supports MuJoCo within 20%)**: `head_fine` gives `CdA = 0.456 m^2` (**+6.1%** vs MuJoCo's `0.43 m^2`, mesh spread `0.456–0.515 m^2`, `2.3%` from medium to fine) and `z_cop = 0.893 m` (**-6.0%** vs `0.95 m`). Overturning moment about $z = 0$ is nearly identical ($0.456 \times 0.893 = 0.407$ vs $0.43 \times 0.95 = 0.4085\text{ m}^3$, `-0.3%`).
+- **Sidewind (differs by > 20% — wind maps need re-reading)**: `side_medium` gives `CdA = 0.147 m^2` (**-60.3%** vs MuJoCo's `0.37 m^2`) and `z_cop = 0.833 m` (**-5.3%** vs `0.88 m`). Because $F \propto C_d A \, U^2$, the same drag force occurs at $\sqrt{0.37 / 0.147} \approx 1.59\times$ higher wind speed: MuJoCo's `left`/`right` limits in `docs/25-wind.md` and PR #7 (`stand` `10 m/s`, `walk` `5–7 m/s`) are conservative by ~60% in force (~1.59x in speed) for the standing shell. Neither `sim/robot.xml` nor `tools/sim_tendon.py` was modified.
+
+### What steady RANS with coarse walls cannot tell us
+
+- Steady `kOmegaSST` with `nutkWallFunction` (`addLayers false`) time-averages over wake shedding (notice `1.98%` tail spread on `side_medium`), so it cannot capture peak unsteady vortex-shedding buffeting or boundary-layer transition on the smooth capsule limbs (`thigh`, `shank`, `upperarm`, `head`).
+- The rigid standing shell excludes walking posture changes (stance stagger, limb swing, torso lean) and atmospheric boundary-layer wind shear (uniform inlet used here).
