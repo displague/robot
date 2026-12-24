@@ -31,7 +31,7 @@ Every wind result in `docs/25-wind.md` and the static-walk wind checks uses MuJo
 ### Turbulence model, solver, and mesh refinement
 
 - Steady incompressible RANS: `simpleFoam` with `kOmegaSST`.
-- Three mesh resolutions for the robot headwind (`coarse`, `medium`, `fine`) via `blockMesh` + `snappyHexMesh` (base cell sizes `0.24 m`, `0.17 m`, `0.12 m` with 3-level surface refinement and wake box refinement) to quantify mesh spread rather than assuming mesh independence.
+- Three mesh resolutions for the robot headwind (`coarse`, `medium`, `fine`) via `blockMesh` + `snappyHexMesh` (base cell sizes `0.28 m`, `0.21 m`, `0.16 m` with 3-level surface refinement and wake box refinement) to quantify mesh spread rather than assuming mesh independence.
 - Sidewind (`left` / $+x$ to $-x$ or $+y$ cross-stream rotation) at `medium` resolution at $7\text{ m/s}$ (plus $3$ and $12\text{ m/s}$ on `medium` if cheap).
 
 ### Convergence and comparison rules (registered before seeing results)
@@ -40,3 +40,9 @@ Every wind result in `docs/25-wind.md` and the static-walk wind checks uses MuJo
 - **Comparison rule**:
   - **Within 20%** of MuJoCo's `CdA` (`0.43 / 0.37 m^2`) and centre of drag (`0.95 / 0.88 m`): supports the MuJoCo drag model.
   - **More than 20% difference**: the wind maps in `docs/25-wind.md` and PR #7 need re-reading at the corrected force/moment; do **not** modify `sim/robot.xml` or `tools/sim_tendon.py`.
+
+## Step 3: Cube validation ($L = 0.50\text{ m}$, $U = 7\text{ m/s}$, $Re \approx 2.33 \times 10^5$)
+
+- Mesh: `655,835` cells (`base_cell = 0.16 m`, `surf_levels = (3, 4)`, `wake_level = 2`), `1,200` iterations, `tail_spread = 6.6e-5`.
+- Measured: $F_x = 7.778\text{ N}$, $C_d A = 0.2646\text{ m}^2$, **$C_d = 1.058$**, $z_{\text{cop}} = 1.000\text{ m}$.
+- Published Hoerner (1965, Ch. 3) $C_d = 1.05$: **+0.78% error**, passing the $\pm 15\%$ validation gate.
