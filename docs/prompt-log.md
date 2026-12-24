@@ -1251,3 +1251,15 @@ Asked whether this meant restarting the runs stopped for memory, the owner chose
 - **The open RPO robot:** neither core's roots learned to stand; no difference between v10 and v09.
 - **The second-generation core** `g2-s11`: 2 of 6 on both seeds; worse than v10 on this body, not promoted.
 - All runs were serial (a stand run holds about 10 GB); nothing was reaped.
+
+---
+
+## P-081 (2026-12-23) Static walk in wind: gate lift and transfer stages on the leaned CoM
+
+> Improve walk (and step) in 5-7 m/s wind by gating transfer and lift stages on the leaned CoM and measured loads,
+> keeping no-wind behaviour unchanged.
+
+Produced: `docs/53-walk-in-wind.md`, `D-082`. `Rig.lean_xy` in `tools/sim_tendon.py`, leaned lateral gate in
+`unloaded()` and `transfer_plan()`, and non-retracting settle press in wind (`lean_xy != 0`). `walk` in steady
+`3-7 m/s` wind improved from `12/24` to `18/24` seeds (`7 m/s` lateral `0/2 -> 2/2` on both sides, `5 m/s` left
+`0/2 -> 2/2`); `regress.py` against `sim/baseline.json` unchanged.

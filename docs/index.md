@@ -81,6 +81,12 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | [51 - The sibling's champion v10: chosen on its own world and on this robot, and shipped with this robot's roots (P-078, P-079, D-081)](51-champion-v10.md) | The sibling promoted model-core-champion-v10 (its release v0.6.0). It beats v09 in the cellular world on fresh evaluation seeds, and with roots trained on its frozen trunk it passes 12 of 30 named scenes of this robot's tendon gate and 93 of 100 random pushes over five seeds, against v09's 8 and 74. The trunk is evolution's; cloning the hand-written controller and PPO trained only the roots and picked the trunk. It is the best champion on this body, not the best controller: a plain network passes 22 of 30, and the 30 N push and the winds still fail |
 | [52 - Champion v10 with longer-trained roots: 19 of 30 gate scenes against v09's 15, and what the open robot and the second generation showed (P-080)](52-champion-v10-longer-roots.md) | The runs stopped for memory in P-079 were run again, one at a time. With 300 more PPO iterations on the frozen trunk, v10 passes 19 of 30 named scenes of the tendon gate and v09 15, five seeds a side; v10 holds the 30 N push on four seeds and v09 on none. The sibling's champion file now carries the better roots (its release v0.6.1, same trunk). Both winds still fail everywhere. On the open RPO robot neither core's roots learned to stand, and the second-generation core is worse on this body |
 
+## Walking & balance
+
+| Doc | Summary |
+| --- | --- |
+| [53 - Static walk in wind: gating lift and transfer release on the leaned CoM and holding landed-leg press (P-081, D-082)](53-walk-in-wind.md) | Gating unloaded() and transfer_plan() release on the leaned lateral CoM (e[0] + lean_xy[0]) and holding landed-leg press non-retracting up to REACH_0 in wind raises walk in steady 3-7 m/s wind from 12/24 to 18/24 seeds (7 m/s lateral 0/2 -> 2/2 on both sides, 5 m/s left 0/2 -> 2/2) while keeping no-wind regress.py identical to sim/baseline.json |
+
 ## Reference
 
 | Page | What |
