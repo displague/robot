@@ -1370,3 +1370,17 @@ abs(lean_xy[0]) / 0.002)`). `walk` in steady `3-7 m/s` wind improved from `6/12`
 lateral `0/1 -> 1/1` on both sides, `5 m/s` left `0/1 -> 1/1`) while `step` stayed at `11/12` and no-wind
 `regress.py` against `sim/baseline.json` stayed unchanged; gusts showed no improvement (`9/40` vs `10/40` at
 `5 m/s`, `gust 1.5`, 5 seeds).
+
+---
+
+## P-091 (2026-12-24) Check the wind drag with an independent solver
+
+From the hub task `independent-wind-check` (not an owner prompt): check the standing wind drag of docs/25 with a
+second solver.
+
+- `tools/wind_cfd.py` exports the standing shell and runs OpenFOAM (image pinned by digest); `tools/test_wind_cfd.py`
+  covers the export, the wind direction, the areas and the force parser.
+- A cube matches the published drag within 1%. A smooth cylinder comes out 41% low, so the set-up fails its own check
+  for round limbs.
+- Head-on CdA 0.465 m^2 against the model's 0.43 (tentative, for that reason); side-on not determined (docs/56).
+  `sim/robot.xml` is unchanged.
