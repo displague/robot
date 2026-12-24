@@ -1631,13 +1631,15 @@ def scenarios():
                     d = {sd: f0 + off[sd] - s[j] for j, sd in enumerate("LR")}
                     h = min(math.sqrt(max(0.0, big * big - d[sd] ** 2)) for sd in "LR") - c0
                     h_to = float(anchor("thigh.%s_pitch" % to)[2] - anchor("foot.%s_pitch" % to)[2])
-                    press = lo = float(np.clip(h_to - h, -0.05, REACH_0 if np.any(r.lean_xy != 0) else 0.0))
+                    alpha = min(1.0, abs(float(r.lean_xy[0])) / 0.002)
+                    press = lo = float(np.clip(h_to - h, -0.05, REACH_0 * alpha))
                 target = LAND_LOAD * r.mass * 9.81
                 while True:
                     load = r.cop()[1][it]
                     rate = TP_PRESS_CATCHUP if (TP_PRESS_FROM_LANDED and press < 0.0) else TP_PRESS_RATE
                     err = (target - load) / target
-                    step_ = max(0.0, min(1.0, err)) if np.any(r.lean_xy != 0) else np.clip(err, -1, 1)
+                    alpha = min(1.0, abs(float(r.lean_xy[0])) / 0.002)
+                    step_ = max(0.0, min(1.0, err)) * alpha + float(np.clip(err, -1, 1)) * (1.0 - alpha)
                     press = float(np.clip(press + rate * dt * step_, lo, LAND_REACH))
                     slew(planned_legs(f0, s, c0, {to: press, frm: REACH_0}, off), dt)
                     restore_rolls(to, dt)

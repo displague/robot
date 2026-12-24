@@ -5,8 +5,19 @@ import io
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sim_tendon as st
+
+
+@pytest.fixture(autouse=True)
+def _restore_wind():
+    prev = st.WIND
+    try:
+        yield
+    finally:
+        st.WIND = prev
 
 
 def test_lean_xy_is_zero_without_wind_and_nonzero_in_wind():

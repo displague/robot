@@ -1044,16 +1044,18 @@ network (still the baseline for this robot's own skills, D-052).
 Reverses if: body fitness inside each generation produces a trunk that a free or anchored trunk cannot match; or a
 second body shows the frozen trunk does not carry over.
 
-## D-082 (2026-12-24) Gate step/walk release on the leaned CoM and keep settle press non-retracting in wind
+## D-082 (2026-12-24) Gate step/walk release on the leaned CoM and blend settle press with lateral lean in wind
 
 Why: P-081, docs/53. In steady lateral wind, `balance_loop` holds `_com_f[0]` at `-lean_xy[0]` (into the wind).
 Gating `unloaded()` and `transfer_plan()` release on `abs(e[0]) < 0.01` waited for an unleaned CoM that the
 controller actively avoids, while `TP_SETTLE == "load"` retracted the landed leg whenever `load > target` during
 the settle hold, letting the foot bounce off the floor. Recording `Rig.lean_xy`, gating on `e[0] + lean_xy[0]`,
-and keeping `press` non-retracting (capped at `REACH_0` initially) when `lean_xy != 0` raises `walk` in steady
-3-7 m/s wind from `12/24` to `18/24` seeds without changing no-wind `regress.py`.
+and blending non-retracting `press` (with initial `lo` up to `REACH_0 * alpha`) with `alpha = min(1.0,
+abs(lean_xy[0]) / 0.002)` raises `walk` in steady 3-7 m/s wind from 6/12 to 9/12 conditions while keeping `step`
+at 11/12 (zero regressions) and leaving no-wind `regress.py` unchanged; gusts show no improvement (9/40 vs 10/40
+at 5 m/s, gust 1.5, 5 seeds).
 
-Alternative: also disable `LEAN_STAGGER` height snap during `swing is None` (helped `7 m/s` tailwind reach
-`7 centre`, but broke `5 m/s` headwind `w4` because the trailing foot unloaded before release); cap `lo` at
-`LAND_REACH` (helped `5 m/s` left, but shoved `7 m/s` lateral over).
+Alternative: gate only (8/12 `walk`, misses 5 m/s left); press only (6/12 `walk`, no gain); apply press change to
+sagittal lean too (`any(lean_xy != 0)`, 9/12 `walk`, but loses `step` head 7 m/s); also disable `LEAN_STAGGER`
+height snap during `swing is None` (breaks 5 m/s headwind `w4`).
 Reverses if: a gait controller replaces `take_step` / `transfer_plan` or handles wind lean in single support.

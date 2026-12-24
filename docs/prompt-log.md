@@ -1256,10 +1256,12 @@ Asked whether this meant restarting the runs stopped for memory, the owner chose
 
 ## P-081 (2026-12-23) Static walk in wind: gate lift and transfer stages on the leaned CoM
 
-> Improve walk (and step) in 5-7 m/s wind by gating transfer and lift stages on the leaned CoM and measured loads,
-> keeping no-wind behaviour unchanged.
+Supervisor task: improve walk (and step) in 5-7 m/s wind by gating transfer and lift stages on the leaned CoM and
+measured loads, keeping no-wind behaviour unchanged.
 
 Produced: `docs/53-walk-in-wind.md`, `D-082`. `Rig.lean_xy` in `tools/sim_tendon.py`, leaned lateral gate in
-`unloaded()` and `transfer_plan()`, and non-retracting settle press in wind (`lean_xy != 0`). `walk` in steady
-`3-7 m/s` wind improved from `12/24` to `18/24` seeds (`7 m/s` lateral `0/2 -> 2/2` on both sides, `5 m/s` left
-`0/2 -> 2/2`); `regress.py` against `sim/baseline.json` unchanged.
+`unloaded()` and `transfer_plan()`, and settle press blended with lateral lean (`alpha = min(1.0,
+abs(lean_xy[0]) / 0.002)`). `walk` in steady `3-7 m/s` wind improved from `6/12` to `9/12` conditions (`7 m/s`
+lateral `0/1 -> 1/1` on both sides, `5 m/s` left `0/1 -> 1/1`) while `step` stayed at `11/12` and no-wind
+`regress.py` against `sim/baseline.json` stayed unchanged; gusts showed no improvement (`9/40` vs `10/40` at
+`5 m/s`, `gust 1.5`, 5 seeds).
