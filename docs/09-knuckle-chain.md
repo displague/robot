@@ -99,7 +99,7 @@ Every preset is the same code with these knobs:
 | **Print-bed splitting** | `split_at` or automatic above 240 mm: pieces with 3 mm alignment pin holes. Kept, but unused since pipe bones. | generator |
 | **Pipe sockets** | A free end takes a bought pipe (`pipe={"od": ...}`), bore OD + 0.4, two radial M3 set screws, void kept clear. | wrist, ankle, neck, waist, elbow, knee, hip, shoulder |
 | **Ring joint** | the second primitive, its own generator | `11-ring-joint.md` |
-| **Winch bank** | N W-mini housings sharing walls, floor exits, one lid, mounting tabs | `cad/blender/winch_bank.py` |
+| **Winch bank** | N W-mini housings sharing walls (`15.4 mm` pitch), floor exits, one lid, mounting tabs (`--sensor` prototypes `25.4 mm` AS5600 + `608-2RS`) | `cad/blender/winch_bank.py` |
 
 Mesh hygiene lessons added to the first six: build a lug and its web as one extruded profile
 (coplanar unions between separately made cylinders and boxes leave slivers); twist every
@@ -109,4 +109,6 @@ cones, on chamfer planes with an icosphere centred just outside the plane. Resid
 that: a handful of sliver edges on the thumb palm (4), thumb proximal (12) and shoulder end (3)
 after STL re-import, which slicers repair; every other piece is clean.
 
-![5-winch bank: five housings in one block, floor sockets, lid, mounting tabs](img/winch_bank5.png)
+![5-winch bank: five housings in one block, AS5600 sensor bays, floor sockets, lid, mounting tabs](img/winch_bank5.png)
+
+![5-winch bank axial section: motor pocket, drum, 608-2RS cradle, magnet pocket, AS5600 bay, floor exit](img/winch_bank5_section.png)

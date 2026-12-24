@@ -33,8 +33,19 @@ The torso node is the busiest; split it into torso-upper (neck, face, shoulders)
 | H-bridge, W-mini | DRV8833 (2 ch, 1.5 A each) | 1 per 2 mini | $1.5 | 6 V rail |
 | H-bridge, W-mid | TB6612FNG (2 ch, 1.2 A cont / 3 A peak) | 1 per 2 mid | $2 | 12 V rail |
 | H-bridge, W-max | BTS7960 (43 A) or IBT-2 module | 1 per max | $9 (checked 2026-10-28, `05`) | 12 V rail; current sense output used for stall detection |
-| Joint angle sensor | AS5600 magnetic (12-bit, I2C) + 6x2.5 mm diametric magnet | 1 per DOF | $1 | fixed I2C address, so: |
-| I2C multiplexer | TCA9548A (8 ch) | 1-2 | $1 | up to 16 AS5600s per node |
+| Joint angle sensor | AS5600 magnetic (12-bit, I2C) + 6x2.5 mm diametric magnet | 1 per DOF (+ 1 per W-mini drum) | $1 | fixed I2C address (`0x36`), so: |
+| I2C multiplexer | TCA9548A (8 ch, `0x70-0x77`) | 1-3 | $1 | up to 24 AS5600s per node (3 muxes); 11 muxes robot-wide with W-mini drum sensors |
+
+Per-node AS5600 and TCA9548A channel count (joint + W-mini drum sensors):
+
+| Node | Joint AS5600s | W-mini drum AS5600s | Total AS5600s | TCA9548A (8 ch) needed |
+| --- | --- | --- | --- | --- |
+| Left arm | 11 | 9 (7 hand + 2 wrist) | 20 | 3 (24 ch available; was 2) |
+| Right arm | 11 | 9 (7 hand + 2 wrist) | 20 | 3 (24 ch available; was 2) |
+| Torso | 16 | 7 (3 neck + 4 face) | 23 | 3 (24 ch available; was 2) |
+| Left leg | 6 | 0 | 6 | 1 (8 ch available) |
+| Right leg | 6 | 0 | 6 | 1 (8 ch available) |
+| **Total** | **50** | **25** | **75** | **11** (+3 muxes, ~$3) |
 | Motor encoder | magnetic encoder PCB that ships with N20 / hall encoder on JGB37 | 1 per motor | included | velocity + slip detection only |
 | Current sense | INA219 per rail or the H-bridge's own sense | 1-2 | $1 | |
 | Buck converters | 12 V -> 6 V (5 A) for W-mini, 12 V -> 5 V (3 A) logic | 2 | $3 | |

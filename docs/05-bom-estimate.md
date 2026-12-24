@@ -139,11 +139,20 @@ are 5.8 kg.
 The firmware's inner loop is a position loop on the gear output (D-021; `control()` in
 `tools/sim_tendon.py`); the joint AS5600 (D-008) only trims its target. So the motor encoder is not made
 redundant by the joint sensor. But a W-mini has no clutch (`02`): its drum turns with the gear output, so a
-second AS5600 facing a magnet on the drum end reads the gear position directly (4096 counts per drum turn,
+second AS5600 facing a 6 x 2.5 mm diametric magnet on the drum end reads the gear position directly (4096 counts per drum turn,
 about 5 um of line on the 3 mm drum, absolute). That lets the W-minis be bare N20s without encoders (about
-$1.90 each in 10-packs on Amazon instead of $14 to $20) for about $2.30 a drum in sensor and magnet, if
-the winch bank (`cad/blender/winch_bank.py`) gets a sensor pocket at each drum end, which it has not yet. The
-W-mid and W-max keep their encoders: their clutch sits between the gear and the drum.
+$1.90 each in 10-packs on Amazon instead of $14 to $20) for about $2.30 a drum in sensor and magnet, plus 3 extra
+TCA9548A I2C mux boards robot-wide (`04`).
+
+`cad/blender/winch_bank.py --sensor` prototypes a drum-end 6 x 2.5 mm magnet pocket inside a 608-2RS tail
+bearing journal with a 23 x 23 mm AS5600 breakout seat (`17 x 17 mm` M2 pilots, `1.5 mm` air gap within the
+`0.5-3.0 mm` ams AS5600 datasheet range, open `+X` wire exit; `tools/test_winch_bank.py` verifies `<= 1 mm`
+insertion paths). However, the 23 mm board + 22 mm 608-2RS forces a `25.4 mm` pitch (`52.5 x 154.6 x 25.0 mm`,
+`178.6 mm` with tabs — longer than the `150 mm` forearm pipe, and `+757 g` robot-wide including `25x 608-2RS`
+at `11.9 g` and `25x AS5600 + magnet` at `2.7 g`). The default `winch_bank.py` therefore keeps today's
+`40.8 x 103.2 x 13.3 mm` (`15.4 mm` pitch) bank and the BOM keeps encoder N20s; if bare N20s pass
+`tasks/bench-load-tests`, a 5-chip `15.4 mm`-pitch AS5600 strip PCB on the `2 mm` stub (or `683ZZ` `3x7x3 mm`)
+avoids the forearm growth. The W-mid and W-max keep their encoders: their clutch sits between the gear and the drum.
 
 ## Amazon pricing, 2026-10-28
 
