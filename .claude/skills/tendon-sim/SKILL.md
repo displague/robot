@@ -59,6 +59,17 @@ commit `sim/robot.xml` and `sim/robot_standin.*` with the change.
 (D-035). Changing a motor, ratio, line or winch count in the model means changing its row and the totals
 in `05` in the same commit; `python tools/export_mjcf.py --table` gives the per-DOF classes to count.
 
+## Bench results (docs/53, D-082)
+
+The one-drive bench (ordered 2026-12) measures the W-max drive, its 200 lb line, clutch and guides. docs/53 maps
+each test (T0 to T11) to the constant it replaces and fixes the log format: `bench/logs/<test>-<yyyymmdd>-<nn>.csv`
+(columns `t_s, v_bus_v, duty, i_a, enc_motor_rad, enc_gear_rad, enc_drum_rad, enc_lever_rad, f1_n, f2_n,
+temp_can_c, temp_gear_c`) with a `.json` sidecar (test, geometry, load, setting, calibration). Results never edit
+`tendon_calc` or `export_mjcf` constants directly: `tools/bench_fit.py` (when written) turns the logs into
+`sim/bench_fit.json`, run as `ROBOT_MOTORS=sim/bench_fit.json:bench` (parts) and `ROBOT_BENCH=sim/bench_fit.json`
+(settings: clutch, stretch, damping, hold, rotor_J, guide mu). Defaults move only by a decision after the gauntlet
+runs on the bench case.
+
 ## Drive options off the model (desk calculations)
 
 ```bash

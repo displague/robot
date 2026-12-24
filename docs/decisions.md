@@ -1043,3 +1043,20 @@ Alternative: let the trunk learn the body under an anchor (measured: worse for t
 network (still the baseline for this robot's own skills, D-052).
 Reverses if: body fitness inside each generation produces a trunk that a free or anchored trunk cannot match; or a
 second body shows the frozen trunk does not carry over.
+
+## D-082 (2026-12-06) Bench measurements enter the model as a measured case file; the defaults move only by a decision
+
+Why: P-081, docs/53. The bench rig is ordered and its results will arrive a few figures at a time, from one drive,
+with a spread. Writing them straight into `tendon_calc.MOTORS` and the `export_mjcf` constants would change every
+committed result at once and lose the sourced ranges. So `tools/bench_fit.py` writes `sim/bench_fit.json` in the
+format of `sim/motor_ranges.json` (case `bench`, run with `ROBOT_MOTORS=sim/bench_fit.json:bench`), plus a
+`settings` block for what a motor case deliberately leaves alone (D-041): clutch slip torque, line stretch and
+damping, the unpowered hold, rotor inertia, creep and guide `mu`, read behind `ROBOT_BENCH`. The gauntlet, the walk
+grid and the one-foot hold run on the bench case first; the model's defaults change in a later decision that names
+what moved (`tools/regress.py --update`, D-078).
+
+Alternative: edit the constants as each test lands (fast, but results stop being comparable across the bench
+period); keep the bench out of the model until every test is done (the slowest; the walk question waits on T2 and
+T4 alone).
+Reverses if: the bench and the sourced nominal agree within their spreads, so a separate case adds nothing; or the
+bench is extended to many drives and the case file is better replaced by per-drive calibration in firmware.
