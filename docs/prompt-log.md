@@ -1270,3 +1270,20 @@ full bench rig himself on 2026-12-05, first parts no earlier than 2026-12-10.
   back-drives.
 - **Hub:** tasks `bench-refit-script`, `bench-wmax-drive-print`, `bench-logger-firmware`; finding
   `bench-test-plan-20261206`.
+
+## P-082 (2026-12-23) Write tools/bench_fit.py: bench logs in, model parameters out (D-082)
+
+> Write tools/bench_fit.py: bench logs in, model parameters out (docs/53, D-082), add ROBOT_BENCH=<file> to tools/export_mjcf.py, and test against synthetic logs.
+
+No real bench data exists yet.
+
+- **`tools/bench_fit.py`:** reads `bench/logs/<test>-<yyyymmdd>-<nn>.csv` and its `.json` sidecar, fits T1-T11
+  (one function per test, tolerating unknown columns, empty cells, and partial test subsets), prints a
+  comparison table against the model and `sim/motor_ranges.json`, and writes `sim/bench_fit.json` with a
+  `bench` case for `775_PLAN40` (`ROBOT_MOTORS=sim/bench_fit.json:bench`) plus `settings` (`t_clutch_nm`,
+  `stretch_at_quarter_break`, `line_damping_s`, `hold_fraction`, `rotor_j`, `creep`, `guide_mu`).
+- **`tools/export_mjcf.py`:** added `ROBOT_BENCH=<file>` reading `settings` (default unset = no change;
+  `tools/regress.py` shows no move with it unset).
+- **`tests/test_bench_fit.py`:** unit tests on synthetic logs written to a temporary directory (recovering
+  known parameters within tolerance with noise, empty cells, unknown columns, and missing tests).
+- **`.claude/skills/tendon-sim/SKILL.md`:** documented `tools/bench_fit.py` and `ROBOT_BENCH`.

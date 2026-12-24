@@ -271,7 +271,8 @@ Each run is two files in `bench/logs/`, named `<test>-<yyyymmdd>-<nn>`:
 - `<name>.json`: `test` (T1 to T11 and the step, such as `T1.R`), `date`, `operator`, `room_c`, `driver`
   (`BTS7960` or `VNH5019`), `calibration` (the T0 run it uses), `geometry` (`lever_line_mm`, `lever_plate_mm`,
   `drum_r_mm`, `ratio`, `line_len_m`, `wrap_deg`, `guide`), `load` (plates and their grams), `setting` (clutch
-  preload, current limit), `notes`.
+  preload, current limit, `terminals` as `"open"` or `"shorted"` for T2 back-driven and T7, `fan` boolean for T6
+  fan-turning runs, `cycle` number for T9a, `mark_slip_mm` for T10), `notes`.
 
 Raw HX711 counts and ADC counts may ride along as extra columns; the refit ignores columns it does not know.
 
