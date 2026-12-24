@@ -416,7 +416,7 @@ impl StepCtx {
         let hover_t = r.cfg.hover_t;
         let place_t = r.cfg.place_t;
         let land_reach = r.cfg.land_reach;
-        self.swing_ik(r, swing, &|g| (a0[1] + (y_m - a0[1]) * g, z_f + hover_h), hover_t, None);
+        self.swing_ik(r, swing, &|g| (a0[1] + (y_m - a0[1]) * g, a0[2] + (z_f + hover_h - a0[2]) * g), hover_t, None);
         self.swing_ik(r, swing, &|_| (y_m, z_f + hover_h), 0.3, None);
         let touch = |rr: &Rig| -> bool { rr.cop().1[swing] > rr.cfg.land_load * rr.mass * 9.81 };
         self.swing_ik(

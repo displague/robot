@@ -76,10 +76,10 @@ def compare_traces(py_rows, rs_rows):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fast", action="store_true", help="Only run stand/push30/step at NOSLIP=0")
+    ap.add_argument("--fast", action="store_true", help="Run stand/push30/step/walk at NOSLIP=0 and require equal steps and max |dqpos| < 1e-5")
     args = ap.parse_args()
 
-    scenes = ["stand", "push30", "step"] if args.fast else ["stand", "push30", "step", "walk"]
+    scenes = ["stand", "push30", "step", "walk"]
     noslips = [0] if args.fast else [0, 5]
 
     with tempfile.TemporaryDirectory() as td:
@@ -92,13 +92,9 @@ def main():
                     f"PARITY {sc:6s} NOSLIP={ns}: steps py={np_} rs={nr} | "
                     f"max |dqpos|={dq:.3e} rad/m, max |dload|={dl:.3e} N, max |denergy|={de:.3e} J"
                 )
-                if args.fast:
-                    if sc == "push30" and (np_ != nr or dq > 1e-5 or dl > 1e-3 or de > 1e-4):
-                        sys.exit(1)
-                    if sc == "stand" and (np_ != nr or dq > 0.01 or dl > 0.5 or de > 0.1):
-                        sys.exit(1)
-                    if sc == "step" and abs(np_ - nr) > 1000:
-                        sys.exit(1)
+                if args.fast and (np_ != nr or dq >= 1e-5):
+                    print(f"FAIL {sc}: steps {np_} vs {nr}, max |dqpos|={dq:.3e} >= 1e-5", file=sys.stderr)
+                    sys.exit(1)
 
 
 if __name__ == "__main__":

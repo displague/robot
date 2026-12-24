@@ -18,6 +18,7 @@ Any unsupported scene, sweep option, or config key is refused with a non-zero ex
 - **Chairs / sit-to-stand**: `sit` / `chair` scenarios
 - **Extra sensors**: only `head_imu_quat` / `head_imu_gyro` / `head_imu_acc`, joint/tendon positions, and sole contact forces are wired
 - **Other scenarios & modes**: `sustained`, `1kg`, `squat`, `getup`, `duo`, and the full gauntlet
+- **Experimental held-feet flags & other constants**: `CENTRE_LOAD_LOOP`, `STAGE_B_KEEP_DS`, `STAGE_B_VMAX`, and every other `sim_tendon` constant not listed under Supported scope above are refused with an error
 
 ## Build & test
 

@@ -1400,12 +1400,14 @@ removed (`NOSLIP=5`), also at `FLOOR_MU=0.4`.
 ## P-093 (2026-12-24) Rust port of `sim_tendon` and `step_sweep`
 
 Port `tools/sim_tendon.py` and `tools/step_sweep.py` to Rust (`tools/sim_tendon_rs/`) using `libmujoco` C FFI, measure
-trajectory and 42-row grid parity against Python, and record idle-machine timings.
+trajectory and 42-row grid parity against Python, and record timings.
 
-- `docs/58-rust-sim-port.md`: **3.92×** speedup on 126-run `step` (`494.82 s` vs `1938.07 s`) and **3.79×** on `walk`
-  (`1218.56 s` vs `4612.72 s`, 6 workers); `push30` matches to `4.7e-7 rad/m`; `step` `default` `42/42` (`0` outcome
-  diffs), `held` `41/42` vs `42/42`, `hard` `37/42` vs `36/42`; `walk/hard` `1e-12` perturbation in Python gives
-  `36/42` cell diffs (`11` outcome diffs), confirming rounding sensitivity.
-- Unsupported scenes and flags (`wind`, `sit`, `getup`, `duo`, gauntlet) are refused with an error; Python stays the
-  reference simulator and `.claude/skills/tendon-sim/SKILL.md` requires `parity_check.py --fast` when `sim_tendon.py`
-  changes.
+- `docs/58-rust-sim-port.md`: **3.44×** speedup on 126-run `step` (`563.67 s` vs `1938.07 s`) and **3.55×** on `walk`
+  (`1298.43 s` vs `4612.72 s`, 6 workers); `stand`, `push30`, `step`, `walk` (`NOSLIP=0`) and `stand`, `push30`, `step`
+  (`NOSLIP=5`) match to `3.5e-8`–`9.3e-8 rad/m`.
+- `step` `default` (`42/42`), `step` `held` (`42/42`), and `walk` `default` (`40/42`) match Python in every cell (`0/0`
+  diffs); `step/hard` (`36/42`, `7/2` diffs), `walk/held` (`23/42`, `26/11` diffs), and `walk/hard` (`8/42`, `38/12`
+  diffs) match the rounding sensitivity seen in `qpos[0] += 1e-12` nudged Python (`6/2`, `30/12`, `36/11` diffs).
+- Unsupported scenes and flags (`wind`, `sit`, `getup`, `duo`, gauntlet, `CENTRE_LOAD_LOOP`, `STAGE_B_KEEP_DS`,
+  `STAGE_B_VMAX`, and unlisted constants) are refused with an error; Python stays the reference simulator and
+  `.claude/skills/tendon-sim/SKILL.md` requires `parity_check.py --fast` when `sim_tendon.py` changes.

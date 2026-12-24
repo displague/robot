@@ -497,7 +497,6 @@ impl Rig {
         self.ss_i = 0.0;
         self.phase.clear();
         self.fell_phase = None;
-        self.md.forward();
     }
 
     pub fn line_force(&self, t: i32) -> f64 {

@@ -11,7 +11,7 @@ mod tests {
     use crate::scenarios::{stand, push, take_step};
 
     #[test]
-    fn stand_and_push30_match_python() {
+    fn stand_and_push30_stand() {
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let bundle = export_model_bundle(&repo, false, None).expect("export bundle");
         let mut rig = Rig::new(&bundle, Config::default()).expect("rig");
