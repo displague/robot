@@ -180,3 +180,32 @@ Limit chosen from `20kg` `walk` `NOSLIP=5` transfers (`70.5–117.4 mm/s` peak a
 - **`F4g` (`base@775_small 0.09`, `step/hard`)**: `STAGE_B_VMAX` held `w=(0.15, 0.85)` at `t=24.10..25.10 s` until `v_x` recovered (`-26.3 -> +14.2 mm/s`), released cleanly at `t=26.10 s`, and **stood (`t=47.3 s`, 884.7 J)**.
 - **`Fw3g` (`base@775 0.09`, `walk/held`)**: at `t=56.30 s` (`w=(0.07, 0.93)`), `v_x` was `-34.1 mm/s` (not held under the `25 mm/s` limit before the unload; `L` dropped to `grd=[False, True]` at `24.5 -> 0 N`), `w` stalled at `(0.07, 0.93)`, and the robot fell (`t=122.3 s`).
 - **Decision**: Because `v_x` was not held under the limit before the unload on `Fw3g`, V's grids are skipped and `STAGE_B_VMAX` remains `False` by default.
+
+## Stage S results (`TP_B=6, ROLL_KD=0.5`, no default change)
+
+- **`walk/held`** (`NOSLIP=5`): `s_base` **29/42**, `s_tpb` (`TP_B=6.05`) **28/42**, `s_tau` (`BAL_TAU=0.032`) **29/42** — mean **28.67/42** (spread 1), beating baseline mean **24.67/42** (`+4.00 > 3` spread).
+  - `s_base`: `20kg` 6/6, `775` 2/6, `775_layout` 3/6, `775_small` 4/6, `bldc` 6/6, `bldc_layout` 4/6, `worm` 4/6.
+- **`walk/hard`** (`NOSLIP=5 FLOOR_MU=0.4`): `s_hard_base` **22/42**, `s_hard_tpb` **21/42**, `s_hard_tau` **22/42** — mean **21.67/42** (spread 1), beating baseline mean **11.00/42** (`+10.67 > 5` spread).
+- **`step/hard`** (`NOSLIP=5 FLOOR_MU=0.4`): `s_hard_base` **30/42**, `s_hard_tpb` **34/42**, `s_hard_tau` **35/42** — mean **33.00/42** (spread 5), **worse** than baseline mean **36.33/42**.
+- **Default (`NOSLIP=0`, `FLOOR_MU=0.8`)**:
+  - `step`: **42/42** (same as baseline 42/42).
+  - `walk`: **40/42** (`775_layout` 4/6, `0.110` fails `Fw3`; same as baseline 40/42).
+- **`20kg` gauntlet** (12 scenarios, `TP_B=6, ROLL_KD=0.5`): all **12/12 STANDS** (`stand`, `push10..40`, `sustained 15 N`, `1 kg hand`, `quarter squat`, `head wind 8 m/s`, `weight shift`, `one-foot stance`, `step`, `walk`, `sit`).
+  - `step`: `51.3 s`, `527.7 J` (`10.3 W` mean) vs baseline `46.3 s`, `532.8 J` (`11.5 W` mean) (`+5.0 s`, `-5.1 J`).
+  - `walk`: `101.8 s`, `1196.0 J` (`11.8 W` mean) vs baseline `90.2 s`, `1129.6 J` (`12.5 W` mean) (`+11.6 s`, `+66.4 J`).
+  - `sit`: `20.7 s`, `829.3 J` (`40.0 W` mean).
+
+## Close-out
+
+- **What was tried**:
+  - **A (baseline & 3-run scatter)**: `walk/held` `24.67/42` (spread 3), `walk/hard` `11.00/42` (spread 5), `step/hard` `36.33/42` (spread 1).
+  - **B (`CENTRE_LOAD_LOOP=True`, `99a3886`, kept OFF)**: `step/hard` `35/42` (`-1`), `walk/hard` `9/42` (`+1`, below `11/42` mean).
+  - **C1 (`STAGE_B_KEEP_DS=True`, `cc3c0f7`, kept OFF)**: eliminated the `hip_shift` step at `grd` flip, yet `v_x` still grew (`-80.7 mm/s`) and both `F4g` and `Fw3g` still fell.
+  - **V (`STAGE_B_VMAX=True`, `86eec5c`, kept OFF)**: fixed `F4g` (`STANDS`, `t=47.3 s`), but `v_x` exceeded `25 mm/s` before unload on `Fw3g` (`-34.1 mm/s`), failing at `t=56.30 s`.
+  - **S (`TP_B=6, ROLL_KD=0.5`, defaults unchanged)**: improved `walk/held` (`28.67/42`) and `walk/hard` (`21.67/42`), kept `default` unchanged (`42/42` step, `40/42` walk) and `12/12` `20kg` gauntlet standing, but worsened `step/hard` (`33.00/42` vs `36.33/42`).
+- **What is now known**:
+  - With held feet (`NOSLIP=5`) and low friction (`FLOOR_MU=0.4`), `F4g`/`Fw3g` falls are driven by lateral CoM velocity (`v_toward`) building up before foot unload rather than the single-support `hip_shift` step alone.
+  - `TP_B=6, ROLL_KD=0.5` helps `walk/held` and `walk/hard` markedly but trades off `step/hard` (`-3.33/42`) and adds ~`5 s` per step (`+11.6 s` on `walk`).
+- **What is not known**:
+  - Whether gating `g` earlier on `v_toward` or tuning `TP_B`/`ROLL_KD` per-variant can reach `42/42` on `step/hard` and `walk/held` simultaneously without hurting `step/hard`.
+- **Recommendation**: Keep all defaults unchanged; revisit `step-on-held-feet` only if a controller design targets pre-unload lateral velocity directly without sacrificing `step/hard`.
