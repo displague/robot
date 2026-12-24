@@ -126,3 +126,35 @@ where `<cfg>` is `"default: "`, `"held: NOSLIP=5"`, or `"hard: NOSLIP=5 FLOOR_MU
 
 - **Success**: goal `42/42` on `step` and `walk` with `NOSLIP=5` and `NOSLIP=5 FLOOR_MU=0.4`; keep a stage flag only if its net gain exceeds the measured Stage-A scatter.
 - **Must not get worse**: `step/default`, `walk/default`, full gauntlet (`tools/sim_tendon.py`), and random pushes (`>= 199/200`).
+
+## Stage A results (scatter on `walk/held` and `walk/hard`)
+
+Two declared perturbations on `tools/step_sweep.py --scene walk`:
+- `tpb`: `TP_B=3.05` (+50 ms on stage-B ramp)
+- `tau`: `BAL_TAU=0.032` (+2 ms on CoM filter)
+
+| Grid | Baseline | `TP_B=3.05` | `BAL_TAU=0.032` | Scatter range |
+| --- | --- | --- | --- | --- |
+| `walk/held` (`NOSLIP=5`) | **25/42** | **26/42** (+1) | **23/42** (-2) | **23–26/42** |
+| `walk/hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | **12/42** (+4) | **13/42** (+5) | **8–13/42** |
+
+Changed rows vs baseline (totals mask large per-row churn):
+- `walk/held` (`TP_B=3.05`): `20kg` 6->6, `775` 2->2 (`base 0.100` S->Fw3g, `stiff 0.110` Fw3g->S), `775_layout` 3->0 (lost `base 0.110`, `stiff 0.100,0.110`), `775_small` 3->5 (gained `base 0.100`, `stiff 0.090,0.100`; lost `base 0.090`), `bldc` 4->6 (gained `base 0.100,0.110`), `bldc_layout` 4->5 (gained `stiff 0.100`), `worm` 3->2 (lost `base 0.100`).
+- `walk/held` (`BAL_TAU=0.032`): `20kg` 6->6, `775` 2->1 (lost `base 0.100, stiff 0.100`; gained `base 0.090`), `775_layout` 3->0, `775_small` 3->1 (lost `base 0.110, stiff 0.110`), `bldc` 4->6, `bldc_layout` 4->6, `worm` 3->3 (`base 0.100` S->Fw3, `base 0.110` Fw3g->S).
+- `walk/hard` (`TP_B=3.05`): `20kg` 4->5 (gained `stiff 0.100,0.110`; lost `base 0.110`), `775` 1->1, `775_layout` 0->0, `775_small` 0->1 (gained `base 0.100`), `bldc` 0->1 (gained `base 0.090`), `bldc_layout` 3->4 (gained `base 0.110`), `worm` 0->0.
+- `walk/hard` (`BAL_TAU=0.032`): `20kg` 4->5, `775` 1->0, `775_layout` 0->2 (gained `base 0.090`, `stiff 0.090`), `775_small` 0->0, `bldc` 0->2 (gained `base 0.100`, `stiff 0.090`), `bldc_layout` 3->3, `worm` 0->1 (gained `base 0.090`).
+
+## Stage B results (`CENTRE_LOAD_LOOP=True`, commit `99a3886`, kept OFF)
+
+- **`step/hard`** (`NOSLIP=5 FLOOR_MU=0.4 CENTRE_LOAD_LOOP=True`): **35/42** vs baseline **36/42** (**-1 net**):
+  - Gained (+3): `stiff@bldc 0.100, 0.110` (`F7 -> S`), `stiff@bldc_layout 0.110` (`F7 -> S`).
+  - Lost (-4): `stiff@775 0.090` (`S -> F7`), `base@775_layout 0.100` (`S -> F7`), `stiff@775_layout 0.090, 0.100` (`S -> F7`).
+  - Unchanged: `20kg` 6/6, `775_small` 4/6 (`F4g`), `worm` 5/6 (`F4g`).
+- **`walk/hard`** (`NOSLIP=5 FLOOR_MU=0.4 CENTRE_LOAD_LOOP=True`): **9/42** vs baseline **8/42** (**+1 net**, within Stage-A scatter `8–13/42`):
+  - Gained (+2): `stiff@20kg 0.100` (`F7 -> S`), `base@775 0.090` (`F7 -> S`).
+  - Lost (-1): `base@20kg 0.110` (`S -> F7`).
+  - Unchanged: `775_layout` 0/6, `775_small` 0/6, `bldc` 0/6, `bldc_layout` 3/6, `worm` 0/6.
+- **Traces**:
+  - Fixed (`stiff@bldc 0.10` `step/hard`): `L` load builds cleanly `9 -> 24 -> 33 -> 59 -> 88 -> 135 N` (`t=30.0..34.0 s`), both knees straighten, `STANDS` at `t=44.5 s`.
+  - Newly failing (`base@775_layout 0.10` `step/hard`): `L` load reaches `81 N` (`t=31.5 s`) with `L` knee straight (`-0.1 deg`), then holding the press during `nB` pushes the CoM past `R` (`e_x = -20 -> -43 -> -76 mm`), unloading `L` to `0 N` (`t=32.5 s`) and falling (`t=45.6 s`).
+- **Decision**: Net change (`-1` on `step/hard`, `+1` on `walk/hard`) is within Stage-A scatter; `CENTRE_LOAD_LOOP` remains `False` by default. Ready for Stage C (`STAGE_B_GATE`).
