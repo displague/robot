@@ -102,6 +102,8 @@ def standin(links, data):
                        % (pad, l["name"], FOOT_BOX[0] / 2, FOOT_BOX[1] / 2, FOOT_OFFSET[0], FOOT_OFFSET[1],
                           FOOT_OFFSET[2] - FOOT_BOX[2] / 2))
         if l["name"] == "head":
+            out.append('%s  <site name="head_imu" pos="%.4f %.4f %.4f" size="0.01"/>\n'
+                       % ((pad,) + em.HEAD_IMU_POS))
             for side, e in EARS.items():
                 out.append('%s  <site name="ear.%s" pos="%.4f %.4f %.4f" size="0.012" rgba="0.2 0.5 0.9 1"/>\n'
                            % ((pad, side) + e))
@@ -150,7 +152,9 @@ def standin(links, data):
                + ['    <framepos name="ear.%s_pos" objtype="site" objname="ear.%s"/>\n' % (e, e) for e in EARS]
                # the eyes' world positions and the head's orientation, for one that renders a retina (docs/50)
                + ['    <framepos name="eye.%s_pos" objtype="camera" objname="eye.%s"/>\n' % (e, e) for e in EYES]
-               + ['    <framequat name="head_quat" objtype="xbody" objname="head"/>\n'])
+               + ['    <framequat name="head_quat" objtype="xbody" objname="head"/>\n',
+                  '    <gyro name="head_imu_gyro" site="head_imu"/>\n',
+                  '    <accelerometer name="head_imu_acc" site="head_imu"/>\n'])
     out = ['<mujoco model="tendon_humanoid_standin">\n',
            '  <compiler angle="radian"/>\n',
            '  <option timestep="0.005" gravity="0 0 -9.81" integrator="implicitfast"/>\n',
@@ -201,7 +205,7 @@ def main():
                           baseline_m=0.06, fovy_deg=em.EYE_FOVY),
 outer_loop=outer_loop(dofs), locks=locks(dofs), impact_bodies=list(IMPACT_BODIES), dofs=dofs,
                 sensors="pelvis_quat 4, pelvis_gyro 3, pelvis_acc 3, <foot>_touch per foot, <body>_impact per "
-                        "impact body, <dof>_tau per DOF (actuator torque), <dof>_stop per DOF (joint-stop force), com_vel 3 (whole-body CoM velocity), ear.L_pos and ear.R_pos 3 each (the ears' world positions), eye.L_pos, eye.R_pos and eye.C_pos 3 each and head_quat 4 (the eyes' world positions and the head's orientation; in the head's frame forward is -y, left +x, up +z)",
+                        "impact body, <dof>_tau per DOF (actuator torque), <dof>_stop per DOF (joint-stop force), com_vel 3 (whole-body CoM velocity), ear.L_pos and ear.R_pos 3 each (the ears' world positions), eye.L_pos, eye.R_pos and eye.C_pos 3 each and head_quat 4 (the eyes' world positions and the head's orientation; in the head's frame forward is -y, left +x, up +z), head_imu_gyro 3 and head_imu_acc 3 (the head ICM-42688 IMU)",
                 notes="kp: line loop stiffness, both runs taut; kv: motor back-EMF + line damping; torque_max: "
                       "clutch slip at the joint; line force for a joint torque tau: pretension + |tau| / (2 "
                       "moment_arm) while |tau| < linear_torque, else |tau| / moment_arm")
