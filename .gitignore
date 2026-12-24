@@ -11,3 +11,4 @@ MUJOCO_LOG.TXT
 site/
 firmware/bench_logger/build/
 firmware/bench_logger/sdkconfig
+target/
