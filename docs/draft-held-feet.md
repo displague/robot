@@ -24,7 +24,7 @@ where `<cfg>` is `"default: "`, `"held: NOSLIP=5"`, or `"hard: NOSLIP=5 FLOOR_MU
 | `step` | `default` | **42/42** | 42/42 | Matches |
 | `step` | `held` (`NOSLIP=5`) | **42/42** | 23/42 → 40/42 | `TP_PRESS_FROM_LANDED=True` and `TP_SETTLE="load"` are now on by default (D-064) |
 | `step` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **36/42** | 40/42 | Different grid rows: `docs/25` used 3 mass sets (`20kg`, `775`, `worm`, `docs/23`); current grid uses 7 mass sets (`775_small`, `bldc`, `bldc_layout` added later, where `F4g` and `F7` fail) |
-| `walk` | `default` | **40/42** | 42/42 | Regression on `775_layout 0.110 m` (`base` and `stiff` fail `Fw2g`): `d810620` passed `2/2`, `0b40825` (D-064, turning `TP_PRESS_FROM_LANDED` on by default) dropped `base@775_layout 0.110 m` to `Fw2g` (`1/2`), and by `614fe68` both `base` and `stiff` fail `Fw2g` (`0/2`) |
+| `walk` | `default` | **40/42** | 42/42 | Regression on `775_layout 0.110 m` (`base` and `stiff` fail `Fw2g`): `d810620` passed `2/2`, `0b40825` (D-064, turning `TP_PRESS_FROM_LANDED` on by default) dropped `base@775_layout 0.110 m` to `Fw2g` (`1/2`), and `e4564bc` (D-066, neck pitch on two strands) dropped `stiff@775_layout 0.110 m` to `Fw2g` (`0/2`). Neither row is the 20 kg default model. |
 | `walk` | `held` (`NOSLIP=5`) | **25/42** | 16/42 → 23/42 | Different grid rows (7 mass sets vs 3); `25/42` is within P-045 scatter (`11–24`) |
 | `walk` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | 13/42 | Different grid rows (7 mass sets vs 3: `775_layout`, `775_small`, `bldc`, `worm` all `0/6`) |
 
@@ -103,9 +103,12 @@ where `<cfg>` is `"default: "`, `"held: NOSLIP=5"`, or `"hard: NOSLIP=5 FLOOR_MU
 
 ## Cause
 
-1. **Clock-driven stage-B weight ramp (`F4g`, `Fw3g`)**: `g` in stage B advances on the clock (`TP_B=3.0 s`) regardless of `e_x`, `v_x`, or trailing load, unloading the trailing foot below `GROUND_LOAD` while `r.swing=None` and `|e_x|` / `|v_x|` are outside the lift gate; `soles()` drops `_grounded`, `hip_shift` jumps, and `v_x` blows up after unload.
-2. **Open-loop `centre_plan` press (`F7`)**: `centre_plan` never regulates `press` on the landed foot's load, so on stiffer/lower-friction runs the landed foot carries `< 15 N` when both knees straighten and lifts off.
-3. **Settle saturation (`TP_SETTLE`)**: `press` saturates at `LAND_REACH=20.0 mm` while `grd` flips on `0..48 N`; addressed in stage D only if stages B and C leave settle-limited failures.
+As already established in `docs/40-held-feet-press.md`, the trailing foot unloads by itself with the CoM still ~30 mm short of the new stance sole because the weight shift gives the body lateral momentum (`v_x = -23 to -30 mm/s` before unload in our traces), and parameter sweeps (`ROLL_KI`, `LAT_FF`, `ROLL_MAX`, `SS_SLEW`, `SS_KP`, `SWING_ROLL_TAU`) do not clear the scatter (`TP_B=6 ROLL_KD=0.5` walked the 775 layout 13/14 on held feet but did nothing for the brushless layout).
+
+What these traces add to `docs/40`:
+1. **Settle saturation (`TP_SETTLE`)**: `press` saturates at `LAND_REACH=20.0 mm` while `grd` flips on `0..48 N`.
+2. **Mode-switch `hip_shift` step (`F4g`, `Fw3g`)**: at the sample `grd` drops below `GROUND_LOAD` with `r.swing=None`, the single-foot branch steps `hip_shift` with no slew (`-6.34 -> -8.67 deg` in `F4g`, `-7.49 -> -9.40 deg` in `Fw3g`) — this step is real, **but not the cause** (removing it in C1 still leaves `v_x` growing and both rows falling).
+3. **Open-loop `centre_plan` press (`F7`)**: `centre_plan` never regulates `press` on the landed foot's load, so on stiffer/lower-friction runs the landed foot carries `< 15 N` when both knees straighten and lifts off.
 
 ## Sensors and simulator truth
 
@@ -168,4 +171,12 @@ Changed rows vs baseline (totals mask large per-row churn):
   - **Yet it still falls (`F4g` at `t=61.4 s`)**: once `grd` flips `[False, True]`, `support()` drops `wts[L]` so `ref[0]` still jumps (`e_x`: `16.1 -> 19.7 -> 27.5 -> 31.1 mm`), `v_x` still grows (`-36.4 -> -55.9 -> -73.5 -> -80.7 mm/s`), `L` stays at `0 N` with `|v_x| > 20 mm/s` so the lift gate never releases, and the slewed two-foot branch cannot catch the one-foot fall.
 - **`Fw3g` (`base@775 0.09`, `walk/held`, `0.02 s` print)**:
   - **Still falls (`F4g`), now earlier in phase 4 (`t=34.03 s`, `loads 50/0 N, NOT released, CoM error (-923, -46) mm`)** before reaching `w3`.
-- **Decision**: Because the `hip_shift` step is gone yet both traced rows still fall, grids were not run and `STAGE_B_KEEP_DS` remains `False` by default. Ready for C2 (gating the stage-B share ramp `g` on tracking lag `|e_x|`, or also keeping `support()` `wts` from dropping `trail` until release).
+- **Decision**: Because the `hip_shift` step is gone yet both traced rows still fall, grids were not run and `STAGE_B_KEEP_DS` remains `False` by default.
+
+## Stage V results (`STAGE_B_VMAX=True`, commit `86eec5c`, kept OFF)
+
+Limit chosen from `20kg` `walk` `NOSLIP=5` transfers (`70.5–117.4 mm/s` peak across all stages) and the `23–30 mm/s` pre-unload speed in `F4g`/`Fw3g` (no sweep): hold `g` when `v_toward > 25 mm/s`, resume when `< 15 mm/s`, bounded by `r.data.time - t_b0 > TP_B + 10.0`.
+
+- **`F4g` (`base@775_small 0.09`, `step/hard`)**: `STAGE_B_VMAX` held `w=(0.15, 0.85)` at `t=24.10..25.10 s` until `v_x` recovered (`-26.3 -> +14.2 mm/s`), released cleanly at `t=26.10 s`, and **stood (`t=47.3 s`, 884.7 J)**.
+- **`Fw3g` (`base@775 0.09`, `walk/held`)**: at `t=56.30 s` (`w=(0.07, 0.93)`), `v_x` was `-34.1 mm/s` (not held under the `25 mm/s` limit before the unload; `L` dropped to `grd=[False, True]` at `24.5 -> 0 N`), `w` stalled at `(0.07, 0.93)`, and the robot fell (`t=122.3 s`).
+- **Decision**: Because `v_x` was not held under the limit before the unload on `Fw3g`, V's grids are skipped and `STAGE_B_VMAX` remains `False` by default.
