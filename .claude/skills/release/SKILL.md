@@ -28,7 +28,10 @@ capability in simulation, a printable preset set), patch for fixes.
    `git archive` of it is empty: run the generators at the tagged source into a scratch `cad/out` and
    zip that: `python tools/mass_rollup.py --build --stl <scratch>/cad/out` (chain, ring, winch_bank, shell), then
    `winch_mini.py` and `finger.py` into the same folder (59 STLs at v0.5.0, 65 with the shells). Rebuilt STLs differ byte for byte
-   from the last zip (Blender's booleans reorder triangles); compare volumes, not hashes. Also `sim/robot.xml`, `sim/robot_standin.xml/.json` and the GIFs.
+   from the last zip (Blender's booleans reorder triangles); compare volumes, not hashes. Do compare them
+   (P-094): Blender 3.2.2 fails quietly on the older generators (a lost mounting tab, solid torso shells), so build
+   with the version that made the last zip, or carry a part over from the last release when its generator is
+   unchanged, and say so in the notes. `winch_max.py` is part of the zip since v0.8.0 (84 STLs). Also `sim/robot.xml`, `sim/robot_standin.xml/.json` and the GIFs.
    The STL zip is CC BY-SA 4.0 and the code MIT (D-055): say so in the notes' Attached section.
 6. `gh release create vX.Y.Z -R displague/robot --title "vX.Y.Z — <title>" --notes-file <notes> --verify-tag <assets...>`
 7. Add the entry to `docs/releases.md` (newest first) and name the release in the prompt-log entry.

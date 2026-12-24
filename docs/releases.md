@@ -3,6 +3,32 @@
 Each tag has a GitHub release (github.com/displague/robot/releases) with notes, visuals and assets:
 the generated STLs, the MuJoCo models and the recordings. How to make one: `.claude/skills/release/SKILL.md`.
 
+## v0.8.0 (2026-12-24) — A bench drive to print, a sense of balance, and a faster simulator
+
+**State:** the first hardware is designed and nothing is built yet. One W-max drive for the bench has a printable
+design (775 motor, 1:40 planetary, disc-spring clutch), a test plan that maps each measurement to the model figure it
+replaces, logger firmware and a fitting tool (docs/53, D-082). The firmware has never run on hardware and the fit has
+only seen synthetic logs. Both models have three eyes and a head IMU (docs/50, docs/54, D-079, D-083); its gyro is not
+fed to the balance loop, because that hurt in side wind. The step and walk lift a foot only when the leaned body is
+over the other one, which helps in steady wind (docs/55, D-084). The sibling's champion v10 was chosen partly on this
+robot's gate (docs/51, docs/52, D-081). `tools/sim_tendon_rs` runs the step and walk grids about 3.5 times faster than
+Python (docs/58).
+
+**Results:** gauntlet 14 of 14 and every energy as at v0.7.0; get-up 24 of 24 and two robots 19 of 24, unchanged. Walk
+in steady 3 to 7 m/s wind 9 of 12 conditions (6 before). Champion v10 with longer-trained roots 19 of 30 gate scenes
+(v09 15). Rust and Python agree in every cell of the default step, held step and default walk grids.
+
+**Known gaps:** no bench data, so every motor figure is still a catalogue ballpark; no gain in gusts; head-on wind drag
+agrees with OpenFOAM within about 8%, but that set-up fails its own cylinder check, and side-on drag is not determined
+(docs/56); the held-feet walk stands 25 of 42 variants and the goal of 42 was not met (docs/57); following a trainer by
+sight and waiting for a command were not learned (docs/50); the Rust port does not cover wind, the chair, the get-up
+or two robots.
+
+**Assets:** robot-v0.8.0-stl.zip, robot.xml, robot_standin.xml/.json, baseline.json, getup_demo.json, winch_max.png,
+winch_max_section.png, winch_bank5.png, eyes.png.
+
+**Decisions:** D-079 to D-084. **Prompts:** P-076 to P-094.
+
 ## v0.7.0 (2026-11-13) — A helper, a second robot, ears, and a regression gate
 
 **State:** the robot is helped, and helps. A scripted helper holds its wrists on the 0.35 m chair (docs/44, D-070) and
