@@ -1,4 +1,10 @@
-# 58 — Rust port of `sim_tendon` and `step_sweep` (`tools/sim_tendon_rs`)
+---
+title: "58 - A Rust port of the balance, step and walk simulation: same results, about 3.5 times faster (P-093)"
+summary: "tools/sim_tendon_rs runs the stand, push, step and walk scenes and the 42-variant sweep about 3.5 times faster than Python and matches it in every cell of the default step, held step and default walk grids; two port bugs were found by comparing with a nudged Python run. Python stays the reference"
+section: "Model fidelity"
+---
+
+# 58 - A Rust port of the balance, step and walk simulation: same results, about 3.5 times faster (P-093)
 
 ## Summary
 
@@ -47,4 +53,16 @@ All seven deterministic trajectories match to `3.5e-8`–`9.3e-8 rad/m`; `walk` 
 | `walk` `held` | `25/42` | `23/42` | **26 / 11** | `22/42` | **30 / 12** |
 | `walk` `hard` | `8/42` | `8/42` | **38 / 12** | `9/42` | **36 / 11** |
 
-Every differing row in `step/hard`, `walk/held`, and `walk/hard` occurs on grids where nudged Python (`qpos[0] += 1e-12`) produces comparable or larger cell/outcome differences (`6/2`, `30/12`, `36/11`), confirming those divergences are floating-point rounding in chaotic regimes.
+Every differing row in `step/hard`, `walk/held`, and `walk/hard` occurs on grids where nudged Python (`qpos[0] += 1e-12`) produces comparable or larger cell/outcome differences (`6/2`, `30/12`, `36/11`), which is what rounding in a chaotic regime would give. It does not prove that no
+smaller port difference is hidden in those three grids.
+
+## Not yet
+
+- The scenes and options listed as refused above, among them wind, the chair, the get-up and two robots.
+- The option keys other than the defaults, `NOSLIP` and `FLOOR_MU` are compared on single runs only, not on a grid.
+- Continuous integration does not build the port or run `parity_check.py`; the `tendon-sim` skill asks for it by hand
+  when `tools/sim_tendon.py` changes.
+
+## Next
+
+- Use it for the repeated 42-variant sweeps a held-walk study needs (docs/57), and confirm the winner in Python.
