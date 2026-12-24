@@ -1357,3 +1357,16 @@ Produced:
 
 - Added `head_imu` site and `head_imu_quat` / `head_imu_gyro` / `head_imu_acc` sensors to `tools/export_mjcf.py` and `tools/export_standin.py`, regenerated `sim/robot.xml` and `sim/robot_standin.*`, added `Rig.head_imu()` in `tools/sim_tendon.py` and docs/26 delay/bias/noise in `tools/sensor_sweep.py`, and updated `docs/05-bom-estimate.md` to 4 ICM-42688-P units.
 - Recorded `docs/54-head-imu-vestibular.md` and `D-083` with 3-seed `sensor_sweep.py` measurements (`HEAD_IMU_GAIN = 0.0` vs `0.02`), and added `tests/test_head_imu.py`.
+---
+
+## P-090 (2026-12-23) Static walk in wind: gate lift and transfer stages on the leaned CoM
+
+Supervisor task: improve walk (and step) in 5-7 m/s wind by gating transfer and lift stages on the leaned CoM and
+measured loads, keeping no-wind behaviour unchanged.
+
+Produced: `docs/55-walk-in-wind.md`, `D-084`. `Rig.lean_xy` in `tools/sim_tendon.py`, leaned lateral gate in
+`unloaded()` and `transfer_plan()`, and settle press blended with lateral lean (`alpha = min(1.0,
+abs(lean_xy[0]) / 0.002)`). `walk` in steady `3-7 m/s` wind improved from `6/12` to `9/12` conditions (`7 m/s`
+lateral `0/1 -> 1/1` on both sides, `5 m/s` left `0/1 -> 1/1`) while `step` stayed at `11/12` and no-wind
+`regress.py` against `sim/baseline.json` stayed unchanged; gusts showed no improvement (`9/40` vs `10/40` at
+`5 m/s`, `gust 1.5`, 5 seeds).
