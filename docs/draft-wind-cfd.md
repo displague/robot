@@ -47,8 +47,8 @@ Every wind result in `docs/25-wind.md` and the static-walk wind checks uses MuJo
    - Measured: $F_x = 7.778\text{ N}$, $C_d A = 0.2646\text{ m}^2$, **$C_d = 1.058$**, $z_{\text{cop}} = 1.000\text{ m}$.
    - Published Hoerner (1965, Ch. 3) $C_d = 1.05$: **+0.78% error** (passes $\pm 15\%$ gate for sharp-edged bluff bodies).
 2. **Circular cylinder** ($D = 0.10\text{ m}$ spanning slip walls at $z = 1.0\text{ m}$, $Re \approx 4.67 \times 10^4$, `785,232` cells, `800` iterations, `tail_spread = 0.16%`, surface cell size $\approx 0.13 D$ matching the robot's `0.08–0.12 m` capsule limbs):
-   - Measured: $F_x = 16.669\text{ N}$, $C_d A = 0.5670\text{ m}^2$, **$C_d = 0.709$**, $z_{\text{cop}} = 1.000\text{ m}$.
-   - Published Hoerner (1965, Ch. 3) / Schlichting subcritical $C_d \approx 1.20$: **-40.9% error (FAILS the $\pm 15\%$ gate)**. Steady RANS with wall functions treats the smooth cylinder boundary layer as turbulent and delays separation.
+   - Measured: $F_x = 16.669\text{ N}$, $F_z = -5.58\text{ N}$, $C_d A = 0.5670\text{ m}^2$, **$C_d = 0.709$**, $z_{\text{cop}} = 1.000\text{ m}$.
+   - Published Hoerner (1965, Ch. 3) / Schlichting subcritical $C_d \approx 1.20$: **-40.9% error (FAILS the $\pm 15\%$ gate)**. The steady vertical force of `-5.58 N` (a third of the `16.67 N` drag) on a symmetric shape shows asymmetric steady convergence; delayed separation from wall-function steady RANS is a likely cause, not a shown one.
 
 ## Step 4–6: Standing robot shell (`sim/robot.xml`, $U = 7\text{ m/s}$, $q = 29.4\text{ Pa}$)
 
@@ -61,13 +61,15 @@ Exported the 17 standing shell bodies (`export_mjcf.SHELL` plus `foot.L/R`, excl
 | Case | Cells | Projected area ($\text{m}^2$) | Force at $7\text{ m/s}$ (N) | $C_d A$ ($\text{m}^2$) | $C_d$ | Centre of drag $z_{\text{cop}}$ (m) | Last-200-iter spread | Status |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | MuJoCo head / tail | — | — | 12.64 | 0.430 | — | 0.950 | — | baseline |
-| CFD `tail_coarse` (`+90°`) | 147,710 | 0.4721 | 15.13 | 0.515 | 1.090 | 0.893 | 0.07% | converged (tailwind) |
-| CFD `tail_medium` (`+90°`) | 319,864 | 0.4721 | 13.73 | 0.467 | 0.989 | 0.896 | 0.29% | converged (tailwind) |
-| CFD `tail_fine` (`+90°`) | 694,031 | 0.4721 | 13.42 | 0.456 | 0.967 | 0.893 | 0.16% | converged (tailwind) |
+| CFD `tail_coarse` (`+90°`, at `6d2fa96`) | 147,710 | 0.4721 | 15.13 | 0.515 | 1.090 | 0.893 | 0.07% | converged (tailwind) |
+| CFD `tail_medium` (`+90°`, at `6d2fa96`) | 319,864 | 0.4721 | 13.73 | 0.467 | 0.989 | 0.896 | 0.29% | converged (tailwind) |
+| CFD `tail_fine` (`+90°`, at `6d2fa96`) | 694,031 | 0.4721 | 13.42 | 0.456 | 0.967 | 0.893 | 0.16% | converged (tailwind) |
 | **CFD `head_medium` (`-90°`, true headwind)** | **319,864** | **0.4721** | **13.68** | **0.465** | **0.985** | **0.902** | **0.06%** | **converged (headwind)** |
 | MuJoCo side | — | — | 10.88 | 0.370 | — | 0.880 | — | baseline |
-| CFD `side_medium` ($0^\circ$, left) | 319,864 | 0.2100 | 4.32 | 0.147 | 0.700 | 0.833 | 1.98% | **fails `< 1%` rule; cylinder failed** |
-| CFD `side_15_medium` ($15^\circ$ off) | 320,405 | 0.2916 | 5.86 | 0.199 | 0.684 | 0.833 | 0.19% | **cylinder failed** |
+| CFD `side_medium` ($0^\circ$, left, at `6d2fa96`) | 319,864 | 0.2100 | 4.32 | 0.147 | 0.700 | 0.833 | 1.98% | **fails `< 1%` rule; cylinder failed** |
+| CFD `side_15_medium` ($15^\circ$ off, right) | 320,405 | 0.2916 | 5.86 | 0.199 | 0.684 | 0.833 | 0.19% | **cylinder failed** |
+
+Note: the recorded `tail_*` and `side_medium` rows came from the earlier `head_*` and `side_medium` runs at `6d2fa96` (`+90°` / `180°` rotation); current `--case tail_*` (`yaw_deg = 180°`) reproduces that tailwind orientation.
 
 ### Comparison and what is supported
 

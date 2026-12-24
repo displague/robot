@@ -28,6 +28,15 @@ def test_robot_stl_excludes_props_and_measures_projected_area():
         xs = [float(line.split()[1]) for line in head_stl.read_text().splitlines() if line.strip().startswith("vertex")]
         assert abs(min(xs)) > abs(max(xs))
 
+        # Verify sidewind (yaw=90) hits right side (-X) while left side (+X) is downstream
+        import mujoco
+        m = mujoco.MjModel.from_xml_path(str(wc.REPO / "sim/robot.xml"))
+        d = mujoco.MjData(m)
+        mujoco.mj_resetData(m, d)
+        mujoco.mj_forward(m, d)
+        left_hand_x = float(d.xpos[mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "hand.L")][0])
+        assert left_hand_x > 0.15  # +X in MuJoCo; unrotated at yaw=90 puts hand.L downstream (+X)
+
 
 def test_build_case_and_parse_forces():
     with tempfile.TemporaryDirectory() as tmp:

@@ -132,8 +132,8 @@ def write_robot_stl(path: Path, yaw_deg: float = 0.0) -> tuple[float, tuple[floa
 
     In sim/robot.xml, forward is -Y and left is +X. Rotating by -90 deg about Z
     maps forward (-Y) to -X (facing into the +X inflow = headwind); yaw_deg=90
-    rotates +90 deg from headwind so +X inflow hits the left side; yaw_deg=180
-    is tailwind.
+    leaves the axes unrotated so -X (right side) faces into +X inflow (right-side
+    wind) and +X (left side) is downstream; yaw_deg=180 is tailwind.
     """
     import mujoco
 
@@ -612,7 +612,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--case",
-        choices=("cube", "cylinder", "head_coarse", "head_medium", "head_fine", "side_medium", "side_15_medium", "all"),
+        choices=(
+            "cube",
+            "cylinder",
+            "head_coarse",
+            "head_medium",
+            "head_fine",
+            "tail_coarse",
+            "tail_medium",
+            "tail_fine",
+            "side_medium",
+            "side_15_medium",
+            "all",
+        ),
         default="cube",
     )
     ap.add_argument("--speed", type=float, default=7.0)
@@ -632,10 +644,21 @@ def main() -> None:
             area = write_cube_stl(stl, size=0.5, center=(0.0, 0.0, 1.0))
             build_case(cdir, stl, speed=args.speed, ground_slip=True, base_cell=0.16, surf_levels=(3, 4), wake_level=2)
         elif name == "cylinder":
-            area = write_cylinder_stl(stl, diameter=0.10, length=8.2, center=(0.0, 0.0, 2.5))
+            area = write_cylinder_stl(stl, diameter=0.10, length=8.2, center=(0.0, 0.0, 1.0))
             build_case(cdir, stl, speed=args.speed, ground_slip=True, base_cell=0.21, surf_levels=(3, 4), wake_level=2)
+            # Expand wake box across y in [-4, 4] so the spanning cylinder sits inside level-2 refinement
+            shm = (cdir / "system/snappyHexMeshDict").read_text(encoding="utf-8")
+            old_wake = "min (-1.0 -1.2 0.0); max (4.5 1.2 2.0);"
+            assert old_wake in shm, f"missing wake box in {cdir / 'system/snappyHexMeshDict'}"
+            shm = shm.replace(old_wake, "min (-1.0 -4.0 0.0); max (4.5 4.0 2.0);", 1)
+            (cdir / "system/snappyHexMeshDict").write_text(shm, encoding="utf-8")
         else:
-            yaw = 90.0 if name == "side_medium" else (105.0 if name == "side_15_medium" else 0.0)
+            yaw = (
+                90.0 if name == "side_medium"
+                else 105.0 if name == "side_15_medium"
+                else 180.0 if name.startswith("tail_")
+                else 0.0
+            )
             area, z_range = write_robot_stl(stl, yaw_deg=yaw)
             base = {"coarse": 0.28, "medium": 0.21, "fine": 0.16}[name.split("_")[-1]]
             build_case(cdir, stl, speed=args.speed, ground_slip=False, base_cell=base, surf_levels=(3, 4), wake_level=2)
