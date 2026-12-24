@@ -1396,3 +1396,18 @@ removed (`NOSLIP=5`), also at `FLOOR_MU=0.4`.
   tried. `TP_B=6 ROLL_KD=0.5` helps the walk (24.7 to 28.7, slippery 11.0 to 21.7 of 42) and costs the slippery step
   (36.3 to 33.0), so no default changed.
 - `tools/sim_tendon.py` keeps `CENTRE_LOAD_LOOP`, `STAGE_B_KEEP_DS` and `STAGE_B_VMAX` as off flags.
+
+## P-093 (2026-12-24) Rust port of `sim_tendon` and `step_sweep`
+
+Port `tools/sim_tendon.py` and `tools/step_sweep.py` to Rust (`tools/sim_tendon_rs/`) using `libmujoco` C FFI, measure
+trajectory and 42-row grid parity against Python, and record timings.
+
+- `docs/58-rust-sim-port.md`: **3.44×** speedup on 126-run `step` (`563.67 s` vs `1938.07 s`) and **3.55×** on `walk`
+  (`1298.43 s` vs `4612.72 s`, 6 workers); `stand`, `push30`, `step`, `walk` (`NOSLIP=0`) and `stand`, `push30`, `step`
+  (`NOSLIP=5`) match to `3.5e-8`–`9.3e-8 rad/m`.
+- `step` `default` (`42/42`), `step` `held` (`42/42`), and `walk` `default` (`40/42`) match Python in every cell (`0/0`
+  diffs); `step/hard` (`36/42`, `7/2` diffs), `walk/held` (`23/42`, `26/11` diffs), and `walk/hard` (`8/42`, `38/12`
+  diffs) match the rounding sensitivity seen in `qpos[0] += 1e-12` nudged Python (`6/2`, `30/12`, `36/11` diffs).
+- Unsupported scenes and flags (`wind`, `sit`, `getup`, `duo`, gauntlet, `CENTRE_LOAD_LOOP`, `STAGE_B_KEEP_DS`,
+  `STAGE_B_VMAX`, and unlisted constants) are refused with an error; Python stays the reference simulator and
+  `.claude/skills/tendon-sim/SKILL.md` requires `parity_check.py --fast` when `sim_tendon.py` changes.

@@ -89,6 +89,7 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | Doc | Summary |
 | --- | --- |
 | [56 - An independent check of the wind drag with OpenFOAM: head-on agrees within about 8%, side-on is not determined (P-091)](56-wind-cfd-check.md) | OpenFOAM steady k-omega SST on the standing shell gives CdA 0.465 m^2 head-on against the model's 0.43, but the same set-up underpredicts a smooth cylinder by 41%, so the agreement is tentative and the side drag is not determined; the model is unchanged |
+| [58 - A Rust port of the balance, step and walk simulation: same results, about 3.5 times faster (P-093)](58-rust-sim-port.md) | tools/sim_tendon_rs runs the stand, push, step and walk scenes and the 42-variant sweep about 3.5 times faster than Python and matches it in every cell of the default step, held step and default walk grids; two port bugs were found by comparing with a nudged Python run. Python stays the reference |
 
 ## Walking & balance
 
