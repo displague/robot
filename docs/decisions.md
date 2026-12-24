@@ -1060,3 +1060,15 @@ period); keep the bench out of the model until every test is done (the slowest; 
 T4 alone).
 Reverses if: the bench and the sourced nominal agree within their spreads, so a separate case adds nothing; or the
 bench is extended to many drives and the case file is better replaced by per-drive calibration in firmware.
+## D-083 (2026-12-23) Add the head IMU channel to the models and sensor sweep; keep raw head-gyro balance gain at zero
+
+Why: docs/54, docs/42 item 1. Adding `head_imu` (`head_imu_quat`, `head_imu_gyro`, `head_imu_acc`) to `export_mjcf.py`,
+`export_standin.py`, `sim_tendon.py` (`Rig.head_imu()`), `sensor_sweep.py` (with docs/26 delay, bias and noise), and
+`docs/05-bom-estimate.md` (4 ICM-42688-P breakouts) exposes the vestibular channel without moving `sim/baseline.json`.
+Feeding raw head gyro directly into the capture point (`HEAD_IMU_GAIN = 0.02`) drops `wind_left10` from 3/3 to 2/3
+(`lc_fast`) and 1/3 (`fsr_fast`) across 3 seeds and adds ~22% energy during `stool_look` neck pitch because head
+angular rate mixes neck motion with body fall rate.
+
+Alternative: enable `HEAD_IMU_GAIN > 0` by default (hurts lateral wind and neck-pitch energy).
+Reverses if: subtracting neck joint rates or learned sensor fusion in the sibling policy uses the head IMU to improve
+standing under head motion.
