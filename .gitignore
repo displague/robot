@@ -9,3 +9,5 @@ sim/out/
 MUJOCO_LOG.TXT
 .claude/worktrees/
 site/
+firmware/bench_logger/build/
+firmware/bench_logger/sdkconfig

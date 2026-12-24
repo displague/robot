@@ -1287,3 +1287,21 @@ No real bench data exists yet.
 - **`tests/test_bench_fit.py`:** unit tests on synthetic logs written to a temporary directory (recovering
   known parameters within tolerance with noise, empty cells, unknown columns, and missing tests).
 - **`.claude/skills/tendon-sim/SKILL.md`:** documented `tools/bench_fit.py` and `ROBOT_BENCH`.
+
+## P-083 (2026-12-23) ESP32-S3 bench logger and drive firmware writing the docs/53 log format
+
+> ESP32-S3 bench logger and drive firmware writing the docs/53 log format.
+
+Nothing runs on hardware yet; `bench_safety.c` is compiled and tested on the host, and the ESP32-S3 target
+was not compiled (no ESP-IDF toolchain installed here).
+
+- **`firmware/bench_logger/bench_safety.h` & `bench_safety.c`:** pure C99 safety state machine (motor OFF at
+  boot and reset, fail-safe on watchdog, lost USB heartbeat, E-stop, and missing/stuck/out-of-range current
+  or temperature sensors, instantaneous over-current cut-off, `<= 2 s` above 15 A, and 80 C can stop).
+- **`firmware/bench_logger/main/bench_logger.c` & `README.md`:** ESP-IDF application and ESP32-S3-WROOM-1
+  N16R8 wiring table avoiding GPIO 35–37 (octal PSRAM), strapping pins (0, 3, 45, 46), USB (19, 20), and
+  UART0 (43, 44).
+- **`tools/bench_capture.py`:** host capture and T0 calibration script writing `docs/53` CSV + `.json`
+  sidecars (including `terminals`, `fan`, and `cycle`).
+- **`tests/test_bench_logger.py`:** host tests compiling `bench_safety.c` with `gcc` and running
+  `tools/bench_fit.py` on a simulated capture.
