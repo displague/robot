@@ -75,3 +75,7 @@ use. Look at the PNG (Read it) before committing: framing and grouping bugs only
 2. If a moment arm or section changed: update `tools/export_mjcf.py` (`JOINTS`, collision radii), then
    follow the `tendon-sim` skill (re-export, gauntlet).
 3. Re-render, update the doc that shows the part, record the change as a decision (D-nnn).
+
+**Blender version:** the tools default to Blender 5.1. Version 3.2.2 has no `wm.stl_export` (some generators then stop
+with a traceback but exit code 0), and with an export shim its booleans still build wrong shells, fingers and bank
+housing (P-094). After a build, compare each part's volume and bounding box with the last release.

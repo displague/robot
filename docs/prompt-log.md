@@ -1411,3 +1411,14 @@ trajectory and 42-row grid parity against Python, and record timings.
 - Unsupported scenes and flags (`wind`, `sit`, `getup`, `duo`, gauntlet, `CENTRE_LOAD_LOOP`, `STAGE_B_KEEP_DS`,
   `STAGE_B_VMAX`, and unlisted constants) are refused with an error; Python stays the reference simulator and
   `.claude/skills/tendon-sim/SKILL.md` requires `parity_check.py --fast` when `sim_tendon.py` changes.
+
+## P-094 (2026-12-24) Release v0.8.0
+
+> review/merge/release the robot work when ready.
+
+- **v0.8.0** (docs/releases.md) covers P-076 to P-093.
+- **Parts archive:** 84 STLs. The 19 bench-drive parts are new. The other 65 are the files released with v0.7.0: their
+  generators have not changed, except `winch_bank.py`, whose default bank differs by a 0.02 mm lift of its two tabs.
+- **Blender 3.2.2 builds wrong parts from the older generators,** from the v0.7.0 source too: the bank housing loses a
+  mounting tab, the torso shells come out solid and the finger parts lose volume, with no error. `winch_max.py` passes
+  its own test there. Noted in the `release` and `cad-generators` skills.
