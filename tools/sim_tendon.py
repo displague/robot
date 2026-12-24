@@ -148,6 +148,7 @@ COM_REF_BACK = 0.0               # m: the balance loop's CoM target this far beh
 TP_START_REACH = None            # m: the transfer's landed-leg press starts here (None: LAND_REACH, as in docs/19)
 TP_LAND_REACH = 0.0              # m: the centring starts the landed leg's press here, not at the landing's 20 mm below the
                                  # floor (pressing an outward-leaning leg shoves the hip over the stance foot; docs/19)
+CENTRE_LOAD_LOOP = False         # regulate the centring's landed-leg press on LAND_LOAD instead of an open-loop 1 s ramp
 TP_KEEP_CROUCH = True            # TRANSFER_PLAN: the stance leg stays crouched through the next swing so a level landing
                                  # has reach to press with; the centring straightens it
 TP_SHIFT_FF = True               # the planned transfers feed the weight share's lateral move into the hip shift
@@ -1719,16 +1720,35 @@ def scenarios():
                 h_l = float(anchor("thigh.%s_pitch" % landed)[2] - anchor("foot.%s_pitch" % landed)[2])
                 r0 = float(np.clip(h_l - h, -0.05, TP_LAND_REACH))
             t0 = r.data.time
-            while True:
-                g = min(1.0, (r.data.time - t0) / 1.0)
-                g = g * g * (3 - 2 * g)
-                slew(planned_legs(f0, s, TP_CROUCH * (1.0 if TP_KEEP_CROUCH else g),
-                                  {landed: r0 + (REACH_0 - r0) * g, "LR"[1 - il]: REACH_0}, off), dt)
-                restore_rolls(landed, dt)
-                r.step()
-                if g >= 1.0 and ((r.cop()[1][il] > 0.15 * r.mass * 9.81 and np.linalg.norm(r._com_v) < 0.02)
-                                 or r.data.time - t0 > 3.0):
-                    break
+            p_start = REACH_0
+            if CENTRE_LOAD_LOOP:
+                lo = min(r0, REACH_0)
+                p_c, still, target = r0, 0.0, LAND_LOAD * r.mass * 9.81
+                while True:
+                    g = min(1.0, (r.data.time - t0) / 1.0)
+                    g = g * g * (3 - 2 * g)
+                    load = r.cop()[1][il]
+                    rate = TP_PRESS_CATCHUP if (TP_PRESS_FROM_LANDED and p_c < 0.0) else TP_PRESS_RATE
+                    p_c = float(np.clip(p_c + rate * dt * np.clip((target - load) / target, -1, 1), lo, LAND_REACH))
+                    slew(planned_legs(f0, s, TP_CROUCH * (1.0 if TP_KEEP_CROUCH else g),
+                                      {landed: p_c, "LR"[1 - il]: REACH_0}, off), dt)
+                    restore_rolls(landed, dt)
+                    r.step()
+                    still = still + dt if (load > target and np.linalg.norm(r._com_v) < 0.02) else 0.0
+                    if still > 0.3 or r.data.time - t0 > 3.0:
+                        break
+                press[landed] = p_start = p_c
+            else:
+                while True:
+                    g = min(1.0, (r.data.time - t0) / 1.0)
+                    g = g * g * (3 - 2 * g)
+                    slew(planned_legs(f0, s, TP_CROUCH * (1.0 if TP_KEEP_CROUCH else g),
+                                      {landed: r0 + (REACH_0 - r0) * g, "LR"[1 - il]: REACH_0}, off), dt)
+                    restore_rolls(landed, dt)
+                    r.step()
+                    if g >= 1.0 and ((r.cop()[1][il] > 0.15 * r.mass * 9.81 and np.linalg.norm(r._com_v) < 0.02)
+                                     or r.data.time - t0 > 3.0):
+                        break
             nB = int(round(TP_B / dt))
             for i in range(1, nB + 1):
                 g = i / nB
@@ -1746,6 +1766,8 @@ def scenarios():
                 g2 = g2 * g2 * (3 - 2 * g2)
                 f = f0 + (f1 - f0) * g
                 r.com_bias = np.asarray(bias(f, s, r.weight), dtype=float)
+                if CENTRE_LOAD_LOOP:
+                    press[landed] = p_start + (REACH_0 - p_start) * g
                 slew(planned_legs(f, s, TP_CROUCH * (1.0 - g2), press, off), dt)
                 restore_rolls(landed, dt)
                 r.step()
