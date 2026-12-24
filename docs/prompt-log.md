@@ -1341,3 +1341,11 @@ Produced:
 - `cad/blender/winch_max.py`: `spring_stack_len = 8.4 mm` (`7.80 mm` free + `0.60 mm` clearance), `spring_free_length_mm()`, and `belleville_turns_table()` using DIN 2092 + both rubbing faces (`18.17 + 11.27 = 29.44 mm` -> `127/242/364/486/540 N` at `0.25/0.48/0.75/1.04/1.18` turns).
 - `tools/test_winch_max.py`: added free-stack bay fit check, dual-face slip torque vs tooth limit check, and turns-table match against `docs/53`.
 - `docs/53-bench-test-plan.md`: updated preload, torque-path, axial-loop tables, and `4x 3 mm x 28 mm` cross-pins + retention.
+## P-088 (2026-12-23) W-mini drum AS5600 sensor study in winch_bank.py
+
+> Add to winch_bank.py: a magnet pocket in the drum end on the axis, an AS5600 module seat, a wire exit, and keep the lid and exits working. Count the extra TCA9548A channels per node in docs/04. Do not switch the BOM to bare N20s yet.
+
+- Updated `cad/blender/winch_bank.py` (`25.4 mm` cell pitch, `axis_z = 12.8 mm`, `608-2RS` drop-in tail bearing cradle + lid saddle, `6.2 x 2.7 mm` magnet pocket on the `+X` drum journal, `23 x 23 mm` AS5600 seat with `1.5 mm` air gap, `17 x 17 mm` M2 pilot holes, open `+X` wire exit, and `4 mm` PTFE floor exits).
+- Added `tools/test_winch_bank.py` checking manifold STLs, `<= 1 mm` insertion-path sweeps in assembly order (drum+bearing+magnet, N20+D-shaft, AS5600 PCB+IC, M2 screws, wires, PTFE tubes, lid), drum rotation, and line-exit ray casts.
+- Rendered `docs/img/winch_bank5.png` and `docs/img/winch_bank5_section.png`.
+- Updated `docs/04-electronics.md` (75 total AS5600s -> 11 TCA9548As robot-wide, +1 per arm/torso node), `docs/05-bom-estimate.md` (kept encoder N20s pending bench load tests), `docs/09-knuckle-chain.md`, and `.claude/skills/cad-generators/SKILL.md`.
