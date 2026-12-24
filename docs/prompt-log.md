@@ -1251,3 +1251,22 @@ Asked whether this meant restarting the runs stopped for memory, the owner chose
 - **The open RPO robot:** neither core's roots learned to stand; no difference between v10 and v09.
 - **The second-generation core** `g2-s11`: 2 of 6 on both seeds; worse than v10 on this body, not promoted.
 - All runs were serial (a stand run holds about 10 GB); nothing was reaped.
+
+## P-081 (2026-12-06) Draft the bench test plan before parts land
+
+> Draft the bench test plan before parts land
+
+The title of a task the owner started from a suggested task on 2026-12-06 (not typed by him); the owner ordered the
+full bench rig himself on 2026-12-05, first parts no earlier than 2026-12-10.
+
+- **The plan** (docs/53): eleven tests on one W-max drive (775 + printed 1:40, 15 mm drum, wave-spring clutch), its
+  200 lb braid and its guides, each mapped to the constant it replaces in `tools/tendon_calc.py`,
+  `tools/export_mjcf.py` or `sim/motor_ranges.json`, with the parts, procedure, repeats and expected range, ordered
+  by what arrives first. The log format the refit script reads.
+- **D-082:** bench results enter the model as `sim/bench_fit.json` (a `ROBOT_MOTORS` case plus a settings block),
+  not by editing constants; the defaults move only by a later decision.
+- **Gaps found:** no generator exists for the W-max planetary, drum or clutch; no logger firmware; the unpowered
+  hold the model gives the W-max (0.8 of stall) has never been questioned and a printed planetary likely
+  back-drives.
+- **Hub:** tasks `bench-refit-script`, `bench-wmax-drive-print`, `bench-logger-firmware`; finding
+  `bench-test-plan-20261206`.
