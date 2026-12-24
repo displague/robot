@@ -24,7 +24,7 @@ where `<cfg>` is `"default: "`, `"held: NOSLIP=5"`, or `"hard: NOSLIP=5 FLOOR_MU
 | `step` | `default` | **42/42** | 42/42 | Matches |
 | `step` | `held` (`NOSLIP=5`) | **42/42** | 23/42 → 40/42 | `TP_PRESS_FROM_LANDED=True` and `TP_SETTLE="load"` are now on by default (D-064) |
 | `step` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **36/42** | 40/42 | Different grid rows: `docs/25` used 3 mass sets (`20kg`, `775`, `worm`, `docs/23`); current grid uses 7 mass sets (`775_small`, `bldc`, `bldc_layout` added later, where `F4g` and `F7` fail) |
-| `walk` | `default` | **40/42** | 42/42 | Regression on `775_layout 0.110 m` (`base` and `stiff` fail `Fw2g`): `d810620` passed `2/2`, `0b40825` (D-064, turning `TP_PRESS_FROM_LANDED` on by default) dropped `base@775_layout 0.110 m` to `Fw2g` (`1/2`) |
+| `walk` | `default` | **40/42** | 42/42 | Regression on `775_layout 0.110 m` (`base` and `stiff` fail `Fw2g`): `d810620` passed `2/2`, `0b40825` (D-064, turning `TP_PRESS_FROM_LANDED` on by default) dropped `base@775_layout 0.110 m` to `Fw2g` (`1/2`), and by `614fe68` both `base` and `stiff` fail `Fw2g` (`0/2`) |
 | `walk` | `held` (`NOSLIP=5`) | **25/42** | 16/42 → 23/42 | Different grid rows (7 mass sets vs 3); `25/42` is within P-045 scatter (`11–24`) |
 | `walk` | `hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | 13/42 | Different grid rows (7 mass sets vs 3: `775_layout`, `775_small`, `bldc`, `worm` all `0/6`) |
 
@@ -136,7 +136,7 @@ Two declared perturbations on `tools/step_sweep.py --scene walk`:
 | Grid | Baseline | `TP_B=3.05` | `BAL_TAU=0.032` | Scatter range |
 | --- | --- | --- | --- | --- |
 | `walk/held` (`NOSLIP=5`) | **25/42** | **26/42** (+1) | **23/42** (-2) | **23–26/42** |
-| `walk/hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | **12/42** (+4) | **13/42** (+5) | **8–13/42** |
+| `walk/hard` (`NOSLIP=5 FLOOR_MU=0.4`) | **8/42** | **12/42** (+4) | **13/42** (+5) | **8–13/42** (mean **11/42**) |
 
 Changed rows vs baseline (totals mask large per-row churn):
 - `walk/held` (`TP_B=3.05`): `20kg` 6->6, `775` 2->2 (`base 0.100` S->Fw3g, `stiff 0.110` Fw3g->S), `775_layout` 3->0 (lost `base 0.110`, `stiff 0.100,0.110`), `775_small` 3->5 (gained `base 0.100`, `stiff 0.090,0.100`; lost `base 0.090`), `bldc` 4->6 (gained `base 0.100,0.110`), `bldc_layout` 4->5 (gained `stiff 0.100`), `worm` 3->2 (lost `base 0.100`).
@@ -157,4 +157,15 @@ Changed rows vs baseline (totals mask large per-row churn):
 - **Traces**:
   - Fixed (`stiff@bldc 0.10` `step/hard`): `L` load builds cleanly `9 -> 24 -> 33 -> 59 -> 88 -> 135 N` (`t=30.0..34.0 s`), both knees straighten, `STANDS` at `t=44.5 s`.
   - Newly failing (`base@775_layout 0.10` `step/hard`): `L` load reaches `81 N` (`t=31.5 s`) with `L` knee straight (`-0.1 deg`), then holding the press during `nB` pushes the CoM past `R` (`e_x = -20 -> -43 -> -76 mm`), unloading `L` to `0 N` (`t=32.5 s`) and falling (`t=45.6 s`).
-- **Decision**: Net change (`-1` on `step/hard`, `+1` on `walk/hard`) is within Stage-A scatter; `CENTRE_LOAD_LOOP` remains `False` by default. Ready for Stage C (`STAGE_B_GATE`).
+- **Decision**: Net change (`-1` on `step/hard`, `+1` on `walk/hard`, `9/42` below the `11/42` 3-run mean) is within Stage-A scatter; `CENTRE_LOAD_LOOP` remains `False` by default.
+
+## Stage C1 results (`STAGE_B_KEEP_DS=True`, commit `cc3c0f7`, kept OFF)
+
+`STAGE_B_KEEP_DS` keeps `balance_loop()` in its two-foot branch (`single = len(grounded) == 1 and not getattr(self, "_stage_b_ds", False)`) from the start of stage B until `r.swing = frm` or exit (`try/finally` clears `_stage_b_ds`). `grounded` still excludes an unloaded foot (`< GROUND_LOAD * W`), so CoP limits (`lim_x`, `lim_y`) and `DOB_TAU_SS` do not count a foot in the air, while ankle pitch torque sharing already uses `self.swing`.
+
+- **`F4g` (`base@775_small 0.09`, `step/hard`, `0.02 s` print)**:
+  - The `hip_shift` step at `t=23.50 s` (`grd` flip `[False, True]`) **is gone**: `hip_shift` slews smoothly `-6.23 -> -6.32 -> -6.47 -> -6.55 -> ... -> -7.37 -> -6.87 deg`.
+  - **Yet it still falls (`F4g` at `t=61.4 s`)**: once `grd` flips `[False, True]`, `support()` drops `wts[L]` so `ref[0]` still jumps (`e_x`: `16.1 -> 19.7 -> 27.5 -> 31.1 mm`), `v_x` still grows (`-36.4 -> -55.9 -> -73.5 -> -80.7 mm/s`), `L` stays at `0 N` with `|v_x| > 20 mm/s` so the lift gate never releases, and the slewed two-foot branch cannot catch the one-foot fall.
+- **`Fw3g` (`base@775 0.09`, `walk/held`, `0.02 s` print)**:
+  - **Still falls (`F4g`), now earlier in phase 4 (`t=34.03 s`, `loads 50/0 N, NOT released, CoM error (-923, -46) mm`)** before reaching `w3`.
+- **Decision**: Because the `hip_shift` step is gone yet both traced rows still fall, grids were not run and `STAGE_B_KEEP_DS` remains `False` by default. Ready for C2 (gating the stage-B share ramp `g` on tracking lag `|e_x|`, or also keeping `support()` `wts` from dropping `trail` until release).
