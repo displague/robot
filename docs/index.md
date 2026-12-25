@@ -36,6 +36,7 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | [23 - A static walk: four steps and back to level (P-037)](23-static-walk.md) | The static walk: four 100 mm steps and the closing step, 42 of 42 grid variants over three mass sets, landings within 6 mm, 93 s and 1113 J; each transfer starts from the stance leg's crouch (D-039); `walk.gif` |
 | [26 - How close is the model: shape, weight, feet, wind, sensors, and what the body can do about wind (P-040, D-044)](26-model-fidelity.md) | How close the model is: drag shape, wind speed, weight, the silicone foot pad, the sensors (a 1 kHz, 5 ms balance loop, D-044), postures against wind (bowing works), and how results are checked |
 | [Head IMU vestibular channel](54-head-imu-vestibular.md) | Added a head IMU (ICM-42688, head_imu site + quat/gyro/acc sensors) to export_mjcf, export_standin, sim_tendon and sensor_sweep. Exposing the channel leaves the baseline unchanged; feeding raw head-gyro rate directly into the balance loop hurts lateral wind (2/3 lc_fast and 1/3 fsr_fast vs 3/3) and adds ~22% energy during neck pitch. |
+| [59 - Relaxed control and variability (P-095)](59-relaxed-control.md) | Testing three minimal-intervention relaxations (planted CoM deadband, looser swing-foot IK, carrying arm deadband); none is free at the tested settings, so defaults stay unchanged. |
 
 ## Drives, mass and energy
 

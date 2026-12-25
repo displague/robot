@@ -45,6 +45,7 @@ KQ, KI, TRIM_MAX = 0.5, 2.0, math.radians(10)   # outer joint loop: proportional
 KD_JOINT = {}                    # s: joint-rate damping in the outer loop per bone (rad of target per rad/s; docs/18)
 OUTER_GAIN = {"foot": 0.15}      # per bone (only used when the balance loop is off: with it on, the ankle runs in
                                  # torque mode and carries no trim)
+ARM_CARRY_DEADBAND = 0.0         # rad: deadband on arm joint error while gripping an item (0 = off)
 LOCK_TOL, LOCK_RATE = math.radians(1.0), 0.3    # joint-equivalent tolerance and gear rate to switch off and lock
 STAND_LEAN = math.radians(-5.0)  # ankle dorsiflexion of the standing pose: puts the CoM over the sole centre
 # Balance (docs/07 stages 1-2). Sagittal: a centre-of-pressure controller on the capture point. The CoP the
@@ -54,6 +55,7 @@ STAND_LEAN = math.radians(-5.0)  # ankle dorsiflexion of the standing pose: puts
 # trunk lean, integrated slowly, leaking back when the ankle can cope again. Lateral: the same CoP law on the
 # ankle rolls, and a hip-roll posture shift integrates the lateral error (a weight shift between the feet).
 CP_GAIN, CP_KI, CP_IMAX = 1.0, 0.5, 0.12   # -, 1/s, m: capture-point gain, integral on the CoM offset, clamp
+COM_DEADBAND = 0.0                         # m: deadband on CoM offset while both feet are planted (0 = off)
 BAL_TAU = 0.03                             # s: CoM position/velocity estimate low-pass (IMU + joint sensors)
 HEAD_IMU_GAIN = 0.0                        # m/(rad/s): vestibular head-gyro contribution to capture point (docs/42)
 DOB_TAU, DOB_MAX = 0.08, 0.15              # s, m: disturbance observer (external horizontal force from the CoM
@@ -667,7 +669,9 @@ class Rig:
             self._dist = np.clip(self._dist + b * (resid - self._dist), -DOB_MAX, DOB_MAX)
         # capture-point CoP demand (m, relative to the reference point), integral on the CoM offset (LEAN: on the
         # offset from the lean, the slow part of the disturbance, so a sustained force is carried by leaning into it)
-        cp = self._com_f + self._dist + self._com_v / omega
+        com_eff = (np.sign(self._com_f) * np.maximum(0.0, np.abs(self._com_f) - COM_DEADBAND)
+                   if COM_DEADBAND and len(grounded) == 2 and self.swing is None else self._com_f)
+        cp = com_eff + self._dist + self._com_v / omega
         if HEAD_IMU_GAIN:
             _, hg, _ = self.head_imu()
             cp = cp + HEAD_IMU_GAIN * np.array([hg[1], -hg[0]])
@@ -677,7 +681,7 @@ class Rig:
         # with a dead band (LEAN_DEAD) that still reaches LEAN_MAX: zero up to the band, then steeper than 1:1
         lean = (np.sign(self._lean) * np.clip((np.abs(self._lean) - LEAN_DEAD) * LEAN_MAX / (LEAN_MAX - LEAN_DEAD),
                                               0.0, LEAN_MAX) if LEAN else np.zeros(2))
-        self._cp_i = np.clip(self._cp_i + CP_KI * (self._com_f + lean) * dt, -CP_IMAX, CP_IMAX)
+        self._cp_i = np.clip(self._cp_i + CP_KI * (com_eff + lean) * dt, -CP_IMAX, CP_IMAX)
         # the lean is a posture: the ankles' planned angle moves by it (the ankle is a spring about its plan, and
         # the integral above could hold only ~25 N m of that spring off the plan)
         # only while the soles are level with each other: tilting both ankles by one angle closes the chain only
@@ -863,6 +867,7 @@ class Rig:
         mask = d.efc_type == mujoco.mjtConstraint.mjCNSTR_EQUALITY
         for i, f in zip(d.efc_id[mask], d.efc_force[mask]):
             eqf[int(i)] = eqf.get(int(i), 0.0) + float(f)
+        carrying = bool(ARM_CARRY_DEADBAND and any(d.eq_active[e] for e, _, _ in getattr(self, "_grips", ())))
         for w in self.w:
             p = w["p"]
             q, dq = d.qpos[w["q"]], d.qvel[w["dq"]]
@@ -903,6 +908,8 @@ class Rig:
             tgt = min(max(tgt, w["lo"]), w["hi"])
             self.applied[w["name"]] = tgt               # what the joint was asked for (the teacher's action)
             err = tgt - q
+            if carrying and bone in ("clavicle", "upperarm", "forearm", "hand"):
+                err = math.copysign(max(0.0, abs(err) - ARM_CARRY_DEADBAND), err)
             # outer loop: integral trim on the joint error, clamped (the "re-home absorbs creep" of docs/01)
             g = 0.0 if torque_mode else OUTER_GAIN.get(bone, 1.0)
             w["_trim"] = max(-TRIM_MAX, min(TRIM_MAX, w.get("_trim", 0.0) + g * KI * err * dt))
