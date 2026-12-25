@@ -55,6 +55,7 @@ STAND_LEAN = math.radians(-5.0)  # ankle dorsiflexion of the standing pose: puts
 # trunk lean, integrated slowly, leaking back when the ankle can cope again. Lateral: the same CoP law on the
 # ankle rolls, and a hip-roll posture shift integrates the lateral error (a weight shift between the feet).
 CP_GAIN, CP_KI, CP_IMAX = 1.0, 0.5, 0.12   # -, 1/s, m: capture-point gain, integral on the CoM offset, clamp
+RUST_BALANCE = ""                          # "", "f64", or "f32": opt-in Rust balance loop SIL ("" = off)
 COM_DEADBAND = 0.0                         # m: deadband on CoM offset while both feet are planted (0 = off)
 BAL_TAU = 0.03                             # s: CoM position/velocity estimate low-pass (IMU + joint sensors)
 HEAD_IMU_GAIN = 0.0                        # m/(rad/s): vestibular head-gyro contribution to capture point (docs/42)
@@ -389,6 +390,7 @@ class Rig:
         self.com_share = (0.5, 0.5)      # balance loop: the share the CoM position between the soles implies
         self.com_margin = (0.0, 0.0)
         self.cop_cmd = np.zeros(2)
+        self._rust_bl = None
         for w in self.w:
             w["_trim"], w["_locked"], w["_slipping"], w["_backdriven"] = 0.0, False, False, 0
             m.eq_data[w["eq_stick"]][0] = 0.0          # gear and drum start together (the clutch has not slipped)
@@ -624,6 +626,11 @@ class Rig:
         capture-point CoP on the ankle pitch, excess to a hip lean. Lateral: the same on the ankle rolls,
         plus a slow hip-roll weight shift. Sets ankle_offset, ankle_roll (torque-equivalent angle offsets),
         hip_lean and hip_shift (rad), applied to the targets in control()."""
+        if RUST_BALANCE:
+            if getattr(self, "_rust_bl", None) is None:
+                import rust_balance_check as rbc
+                self._rust_bl = rbc.RustBalanceBridge(self, RUST_BALANCE)
+            return self._rust_bl.step(self)
         m, d = self.model, self.data
         dt = m.opt.timestep
         e, heel, toe = self.support()
