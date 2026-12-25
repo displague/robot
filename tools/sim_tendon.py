@@ -44,8 +44,8 @@ KG, KDG = 3.0, 0.02             # inner gear loop: volts-fraction per rad of gea
 KQ, KI, TRIM_MAX = 0.5, 2.0, math.radians(10)   # outer joint loop: proportional, integral (1/s), trim clamp
 KD_JOINT = {}                    # s: joint-rate damping in the outer loop per bone (rad of target per rad/s; docs/18)
 OUTER_GAIN = {"foot": 0.15}      # per bone (only used when the balance loop is off: with it on, the ankle runs in
-ARM_CARRY_DEADBAND = 0.0         # rad: deadband on arm joint error while gripping an item (0 = off)
                                  # torque mode and carries no trim)
+ARM_CARRY_DEADBAND = 0.0         # rad: deadband on arm joint error while gripping an item (0 = off)
 LOCK_TOL, LOCK_RATE = math.radians(1.0), 0.3    # joint-equivalent tolerance and gear rate to switch off and lock
 STAND_LEAN = math.radians(-5.0)  # ankle dorsiflexion of the standing pose: puts the CoM over the sole centre
 # Balance (docs/07 stages 1-2). Sagittal: a centre-of-pressure controller on the capture point. The CoP the

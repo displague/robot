@@ -1428,9 +1428,8 @@ trajectory and 42-row grid parity against Python, and record timings.
 From the hub task `relaxed-control-variability` (not an owner prompt): test minimal-intervention relaxations (planted
 CoM deadband, looser swing-foot path, relaxed carry arms) with 2%-jittered paired seeds and `tools/chain.py`.
 
-- `docs/59-relaxed-control.md`: none of the three directions is free across all scenes: `COM_DEADBAND=0.008` saves on
-  `push10..40` and `step_held` (`-87.0 ± 23.9 J`) but costs `+28.2 ± 11.2 J` on `walk` and `+2.3 ± 0.7 J` on `gust`;
-  `SWING_IK_TAU=1.0` costs `+4.2 ± 2.2 J` on `walk` and `hot 0.04 s` on `step_held`; `ARM_CARRY_DEADBAND=0.03` saves
-  `-3` to `-92 J` on heavier bags (seeds `0..4`) but costs `+307..+378 J` on `pillowbag` (seeds `5..6`, paired
-  `+70.6 ± 71.4 J`).
+- `docs/59-relaxed-control.md`: none of the three tested settings is free: `COM_DEADBAND=0.008` saves on `push10..40`
+  and `step_held` (`-87.0 ± 23.9 J`) but costs `+28.2 ± 11.2 J` on `walk` and `+2.3 ± 0.7 J` on `gust`;
+  `SWING_IK_TAU=1.0` gives no measurable saving (`< 2 SE`) and `hot 0.04 s` on `step_held`; `ARM_CARRY_DEADBAND=0.03`
+  costs `+347.8 ± 8.4 J` (seed `5`) and `+333.9 ± 6.5 J` (seed `6`) across 5 paired repeats on `pillowbag`.
 - `tools/sim_tendon.py` keeps `COM_DEADBAND = 0.0` and `ARM_CARRY_DEADBAND = 0.0` as off flags; no defaults changed.
