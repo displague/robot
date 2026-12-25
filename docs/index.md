@@ -38,6 +38,7 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | [Head IMU vestibular channel](54-head-imu-vestibular.md) | Added a head IMU (ICM-42688, head_imu site + quat/gyro/acc sensors) to export_mjcf, export_standin, sim_tendon and sensor_sweep. Exposing the channel leaves the baseline unchanged; feeding raw head-gyro rate directly into the balance loop hurts lateral wind (2/3 lc_fast and 1/3 fsr_fast vs 3/3) and adds ~22% energy during neck pitch. |
 | [59 - Relaxed control and variability (P-095)](59-relaxed-control.md) | Testing three minimal-intervention relaxations (planted CoM deadband, looser swing-foot IK, carrying arm deadband); none is free at the tested settings, so defaults stay unchanged. |
 | [60 - 1 kHz leg-node balance loop in no_std Rust (P-096)](60-rust-balance-loop.md) | Port of Rig.balance_loop to no_std Rust (f32 and f64), sensor/bus mapping, recorded and closed-loop parity across 11 scenes, ESP32-S3 budget sum, and provisional C-vs-Rust recommendation. |
+| [61 - Per-sensor latency and rate limits for the leg-node balance loop (P-097, D-085 proposed)](61-balance-latency-per-sensor.md) | Opt-in per-path causal sensor, CAN, and motor-command sweep (pelvis IMU, joint encoders, own sole loads, other-leg CAN, PCA9685 motor command); replaces D-044's single 5 ms rule with per-path limits and hardware requirements. |
 
 ## Drives, mass and energy
 

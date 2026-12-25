@@ -1446,3 +1446,18 @@ and give a provisional C-vs-Rust recommendation.
   matches `sim/baseline.json` verdicts and flags on all 11 tested scenes (`stand`..`walk`) in `f64` and `f32`.
 - Provisional recommendation: keep leg-node firmware in C99 (matching `firmware/bench_logger/`) until board measurements
   of 1 kHz loop jitter and CAN/I2C latency settle whether a second Xtensa toolchain is warranted.
+
+## P-097 (2026-12-25) Per-sensor latency and rate limits for the leg-node balance loop
+
+From the hub task `balance-latency-per-sensor` (not an owner prompt): extend `tools/sensor_sweep.py`
+(`PerPathSensedRig`, opt-in, default off) with causal sample-and-hold + age + jitter per path (`imu`, `enc`, `load`,
+`can`, `cmd`) and rebuilt CoM/sole kinematics across `push10..40`, `gust`, `onefoot`, `step`, `walk` (`5×2%` paired
+jitter, `20` seeds near limits).
+
+- `docs/61-balance-latency-per-sensor.md`: `SensedRig._meas()` was non-causal at `< 1 kHz`, though D-044's `5 ms` at
+  `1 kHz` holds under causal ZOH. Planned sequential reads `(a)` fail `push40` (`4/5`) and `walk` (`4/5`). With all
+  other paths at `(c)`, `400 Hz` IMU + `0.5 ms` jitter (`(b)`: `34/40` `walk`, `p = 0.026`) and `80 SPS` sole load
+  (`(d-80)`: `33/40` `walk`, `p = 0.012`) each lose walks that `(c)` (`40/40`, pooled `1394.9±121.5 J`, `+29%` vs
+  `1085.5 J` `ideal`) does not; `320 Hz` load (`(d-320)`: `20/20`, `1348.1±100.7 J`, `p = 1`) is indistinguishable
+  from `1 kHz`. Proposes `D-085` from `(c)`/`(d-320)` combination limits (`Sg = 0` everywhere; noise, bias, 12-bit
+  steps, and raw-IMU fusion remain unmodelled).
