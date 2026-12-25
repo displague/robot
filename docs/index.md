@@ -37,7 +37,7 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | [26 - How close is the model: shape, weight, feet, wind, sensors, and what the body can do about wind (P-040, D-044)](26-model-fidelity.md) | How close the model is: drag shape, wind speed, weight, the silicone foot pad, the sensors (a 1 kHz, 5 ms balance loop, D-044), postures against wind (bowing works), and how results are checked |
 | [Head IMU vestibular channel](54-head-imu-vestibular.md) | Added a head IMU (ICM-42688, head_imu site + quat/gyro/acc sensors) to export_mjcf, export_standin, sim_tendon and sensor_sweep. Exposing the channel leaves the baseline unchanged; feeding raw head-gyro rate directly into the balance loop hurts lateral wind (2/3 lc_fast and 1/3 fsr_fast vs 3/3) and adds ~22% energy during neck pitch. |
 | [59 - Relaxed control and variability (P-095)](59-relaxed-control.md) | Testing three minimal-intervention relaxations (planted CoM deadband, looser swing-foot IK, carrying arm deadband); none is free at the tested settings, so defaults stay unchanged. |
-| [60 - 1 kHz leg-node balance loop in no_std Rust (P-096)](60-rust-balance-loop.md) | Port of Rig.balance_loop to no_std Rust (f32 and f64), sensor/bus mapping, recorded and closed-loop parity, ESP32-S3 cycle estimate, and provisional C-vs-Rust recommendation. |
+| [60 - 1 kHz leg-node balance loop in no_std Rust (P-096)](60-rust-balance-loop.md) | Port of Rig.balance_loop to no_std Rust (f32 and f64), sensor/bus mapping, recorded and closed-loop parity across 11 scenes, ESP32-S3 budget sum, and provisional C-vs-Rust recommendation. |
 
 ## Drives, mass and energy
 

@@ -1440,9 +1440,9 @@ From the hub task `rust-balance-loop-esp32` (host part only; not an owner prompt
 `no_std` Rust crate (`firmware/balance_loop_rs/`) in `f32` and `f64`, test recorded-input and closed-loop SIL parity,
 and give a provisional C-vs-Rust recommendation.
 
-- `docs/60-rust-balance-loop.md`: `BalanceLoop<f32>` (`408 B`) uses wrapping `u32` 1 ms ticks (fixing an `f32`
+- `docs/60-rust-balance-loop.md`: `BalanceLoop<f32>` (`440 B`) uses wrapping `u32` 1 ms ticks (fixing an `f32`
   `t=0.500 s` `bal_start` 1 ms boundary stall and `>8192 s` precision loss). Recorded-input parity: `f64`
-  `1.39e-17`–`5.55e-17`, `f32` `4.12e-07`–`1.24e-06` (`stand`, `push30`, `onefoot`); closed-loop SIL matches
-  `sim/baseline.json` verdicts and flags on all 9 tested scenes in `f64` and `f32`.
+  `1.39e-17`–`1.11e-16`, `f32` `4.12e-07`–`2.36e-06` (`stand`, `push30`, `onefoot`, `step`, `walk`); closed-loop SIL
+  matches `sim/baseline.json` verdicts and flags on all 11 tested scenes (`stand`..`walk`) in `f64` and `f32`.
 - Provisional recommendation: keep leg-node firmware in C99 (matching `firmware/bench_logger/`) until board measurements
   of 1 kHz loop jitter and CAN/I2C latency settle whether a second Xtensa toolchain is warranted.

@@ -12,6 +12,7 @@ pub trait Scalar: Copy + PartialOrd + 'static {
     const QUIET_TOL: Self;
 
     fn from_f64(v: f64) -> Self;
+    fn from_u32(v: u32) -> Self;
     fn to_f64(self) -> f64;
     fn add(self, r: Self) -> Self;
     fn sub(self, r: Self) -> Self;
@@ -56,6 +57,7 @@ impl Scalar for f64 {
     const QUIET_TOL: Self = 0.02 * core::f64::consts::PI / 180.0;
 
     #[inline] fn from_f64(v: f64) -> Self { v }
+    #[inline] fn from_u32(v: u32) -> Self { v as f64 }
     #[inline] fn to_f64(self) -> f64 { self }
     #[inline] fn add(self, r: Self) -> Self { self + r }
     #[inline] fn sub(self, r: Self) -> Self { self - r }
@@ -93,6 +95,7 @@ impl Scalar for f32 {
     const QUIET_TOL: Self = (0.02 * core::f64::consts::PI / 180.0) as f32;
 
     #[inline] fn from_f64(v: f64) -> Self { v as f32 }
+    #[inline] fn from_u32(v: u32) -> Self { v as f32 }
     #[inline] fn to_f64(self) -> f64 { self as f64 }
     #[inline] fn add(self, r: Self) -> Self { self + r }
     #[inline] fn sub(self, r: Self) -> Self { self - r }
@@ -253,6 +256,7 @@ pub struct Inputs<T: Scalar> {
     pub cop_meas: [T; 2],
     pub cop_valid: bool,
     pub head_gyro_xy: [T; 2],
+    pub roll_i_delta: T, // planner lateral shift increment per tick (-dx / big)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -268,9 +272,13 @@ pub struct Outputs<T: Scalar> {
     pub lean_q: T,
     pub com_share: [T; 2],
     pub cop_cmd: [T; 2],
+    pub com_f: [T; 2],
+    pub com_v: [T; 2],
     pub still: T,
     pub quiet: T,
     pub fault: bool,
+    pub fault_age_ticks: u32,
+    pub load_fault: [bool; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -279,6 +287,9 @@ pub struct BalanceLoop<T: Scalar> {
     pub com_f_init: bool,
     pub start_tick_init: bool,
     pub start_tick: u32,
+    pub last_good_tick_init: bool,
+    pub last_good_tick: u32,
+    pub fault_age_ticks: u32,
     pub com_f: [T; 2],
     pub e_prev: [T; 2],
     pub com_v: [T; 2],
@@ -313,6 +324,9 @@ impl<T: Scalar> BalanceLoop<T> {
             com_f_init: false,
             start_tick_init: false,
             start_tick: 0,
+            last_good_tick_init: false,
+            last_good_tick: 0,
+            fault_age_ticks: 0,
             com_f: [T::ZERO; 2],
             e_prev: [T::ZERO; 2],
             com_v: [T::ZERO; 2],
@@ -349,9 +363,13 @@ impl<T: Scalar> BalanceLoop<T> {
                 lean_q: T::ZERO,
                 com_share: [T::HALF, T::HALF],
                 cop_cmd: [T::ZERO, T::ZERO],
+                com_f: [T::ZERO, T::ZERO],
+                com_v: [T::ZERO, T::ZERO],
                 still: T::ZERO,
                 quiet: T::ZERO,
                 fault: false,
+                fault_age_ticks: 0,
+                load_fault: [false, false],
             },
         };
         s.reset(mass, pre_ankle_offset);
@@ -362,6 +380,9 @@ impl<T: Scalar> BalanceLoop<T> {
         self.com_f_init = false;
         self.start_tick_init = false;
         self.start_tick = 0;
+        self.last_good_tick_init = false;
+        self.last_good_tick = 0;
+        self.fault_age_ticks = 0;
         self.com_f = [T::ZERO; 2];
         self.e_prev = [T::ZERO; 2];
         self.com_v = [T::ZERO; 2];
@@ -398,9 +419,13 @@ impl<T: Scalar> BalanceLoop<T> {
             lean_q: T::ZERO,
             com_share: [T::HALF, T::HALF],
             cop_cmd: [T::ZERO, T::ZERO],
+            com_f: [T::ZERO, T::ZERO],
+            com_v: [T::ZERO, T::ZERO],
             still: T::ZERO,
             quiet: T::ZERO,
             fault: false,
+            fault_age_ticks: 0,
+            load_fault: [false, false],
         };
     }
 
@@ -416,11 +441,11 @@ impl<T: Scalar> BalanceLoop<T> {
     }
 
     pub fn step(&mut self, inp: &Inputs<T>) -> Outputs<T> {
-        // Safe-output guard on NaN / Inf / invalid dt or mass: hold safe zeroed offsets and never corrupt filters.
         let finite = inp.dt.is_finite()
             && inp.dt > T::ZERO
             && inp.mass.is_finite()
             && inp.mass > T::ZERO
+            && inp.roll_i_delta.is_finite()
             && inp.com[0].is_finite()
             && inp.com[1].is_finite()
             && inp.com[2].is_finite()
@@ -435,10 +460,16 @@ impl<T: Scalar> BalanceLoop<T> {
             && inp.foot_pos_xy[1][0].is_finite()
             && inp.foot_pos_xy[1][1].is_finite();
         if !finite {
+            self.fault_age_ticks = self.fault_age_ticks.saturating_add(1);
             self.out.fault = true;
+            self.out.fault_age_ticks = self.fault_age_ticks;
             return self.out;
         }
+        self.fault_age_ticks = 0;
         self.out.fault = false;
+        self.out.fault_age_ticks = 0;
+
+        self.roll_i = self.roll_i.add(inp.roll_i_delta);
 
         let dt = inp.dt;
         if !self.start_tick_init {
@@ -446,18 +477,40 @@ impl<T: Scalar> BalanceLoop<T> {
             self.start_tick_init = true;
         }
         let elapsed_ms = inp.tick.wrapping_sub(self.start_tick);
+        let gap_ticks = if self.last_good_tick_init {
+            inp.tick.wrapping_sub(self.last_good_tick).max(1)
+        } else {
+            1
+        };
+        self.last_good_tick = inp.tick;
+        self.last_good_tick_init = true;
+
+        // If ticks were missed or a sensor gap just ended, use elapsed dt_gap for finite-difference velocity
+        // and re-seed v_prev so differentiation does not spike on recovery.
+        let dt_eff = if gap_ticks > 1 {
+            dt.mul(T::from_u32(gap_ticks))
+        } else {
+            dt
+        };
+
         if !self.com_f_init {
             self.com_f = inp.e;
             self.e_prev = [inp.com[0], inp.com[1]];
             self.com_f_init = true;
         }
         let a = dt.div(self.g.bal_tau.add(dt));
-        let one_m_a = T::ONE.sub(a);
+        let a_eff = dt_eff.div(self.g.bal_tau.add(dt_eff));
+        let one_m_a = T::ONE.sub(a_eff);
         for k in 0..2 {
-            self.com_v[k] = one_m_a.mul(self.com_v[k]).add(a.mul(inp.com[k].sub(self.e_prev[k])).div(dt));
+            self.com_v[k] = one_m_a.mul(self.com_v[k]).add(a_eff.mul(inp.com[k].sub(self.e_prev[k])).div(dt_eff));
             self.e_prev[k] = inp.com[k];
-            self.com_f[k] = self.com_f[k].add(a.mul(inp.e[k].sub(self.com_f[k])));
+            self.com_f[k] = self.com_f[k].add(a_eff.mul(inp.e[k].sub(self.com_f[k])));
         }
+        if gap_ticks > 1 {
+            self.v_prev = self.com_v;
+        }
+        self.out.com_f = self.com_f;
+        self.out.com_v = self.com_v;
 
         if !(inp.balance_enabled && elapsed_ms >= self.g.bal_start_ms) {
             if inp.still_gate {
@@ -467,7 +520,7 @@ impl<T: Scalar> BalanceLoop<T> {
                     self.still = T::ZERO;
                 } else if v < self.g.lock_still_v {
                     self.still_ticks = self.still_ticks.saturating_add(1);
-                    self.still = T::from_f64(self.still_ticks as f64).mul(dt);
+                    self.still = T::from_u32(self.still_ticks).mul(dt);
                 }
                 self.out.still = self.still;
             }
@@ -494,17 +547,20 @@ impl<T: Scalar> BalanceLoop<T> {
         let h = T::MIN_H.max(inp.com[2].sub(T::ANKLE_Z));
         let omega = T::GRAVITY.div(h).sqrt();
         let acc = [
-            self.com_v[0].sub(self.v_prev[0]).div(dt),
-            self.com_v[1].sub(self.v_prev[1]).div(dt),
+            self.com_v[0].sub(self.v_prev[0]).div(dt_eff),
+            self.com_v[1].sub(self.v_prev[1]).div(dt_eff),
         ];
         self.v_prev = self.com_v;
 
-        let loads = [
-            if inp.loads[0].is_finite() { inp.loads[0] } else { T::ZERO },
-            if inp.loads[1].is_finite() { inp.loads[1] } else { T::ZERO },
-        ];
+        let mut load_ok = [false; 2];
         for i in 0..2 {
-            self.load_f[i] = self.load_f[i].add(a.mul(loads[i].sub(self.load_f[i])));
+            if inp.loads[i].is_finite() {
+                load_ok[i] = true;
+                self.out.load_fault[i] = false;
+                self.load_f[i] = self.load_f[i].add(a.mul(inp.loads[i].sub(self.load_f[i])));
+            } else {
+                self.out.load_fault[i] = true;
+            }
         }
         if inp.cop_valid && inp.cop_meas[0].is_finite() && inp.cop_meas[1].is_finite() {
             let dob_tau = if n_grounded == 1 { self.g.dob_tau_ss } else { self.g.dob_tau };
@@ -616,7 +672,7 @@ impl<T: Scalar> BalanceLoop<T> {
                 ankle_y = ankle_y.add(inp.foot_pos_xy[i][1]);
             }
         }
-        ankle_y = ankle_y.div(T::from_f64(n_grounded as f64));
+        ankle_y = ankle_y.div(T::from_u32(n_grounded as u32));
 
         let tau_y = mass.mul(T::GRAVITY).mul(ankle_y.sub(ref_xy[1].add(p_y)));
         let seg = [
@@ -636,11 +692,11 @@ impl<T: Scalar> BalanceLoop<T> {
         self.out.ankle_offset = Self::torque_to_angle(
             self.g.k_both_pitch,
             self.g.tau_lin_pitch,
-            tau_y.div(T::from_f64(n_grounded as f64)),
+            tau_y.div(T::from_u32(n_grounded as u32)),
         );
         if self.out.ankle_offset.sub(self.off_prev).abs() < T::QUIET_TOL {
             self.quiet_ticks = self.quiet_ticks.saturating_add(1);
-            self.quiet = T::from_f64(self.quiet_ticks as f64).mul(dt);
+            self.quiet = T::from_u32(self.quiet_ticks).mul(dt);
         } else {
             self.quiet_ticks = 0;
             self.quiet = T::ZERO;
@@ -651,7 +707,7 @@ impl<T: Scalar> BalanceLoop<T> {
             self.still = T::ZERO;
         } else if v < self.g.lock_still_v {
             self.still_ticks = self.still_ticks.saturating_add(1);
-            self.still = T::from_f64(self.still_ticks as f64).mul(dt);
+            self.still = T::from_u32(self.still_ticks).mul(dt);
         }
         if self.g.lock_release_d >= T::ZERO {
             let dn = self.dist[0].sub(self.dist_ref[0]).mul(self.dist[0].sub(self.dist_ref[0]))
@@ -712,7 +768,7 @@ impl<T: Scalar> BalanceLoop<T> {
                 if inp.sole_on[i] {
                     self.out.hip_roll_cmd[i] = cur.add(self.out.hip_shift.sub(cur).clamp(ss_lim.neg(), ss_lim));
                 } else {
-                    if loads[i] < self.g.ground_load.mul(mass).mul(T::GRAVITY) {
+                    if load_ok[i] && inp.loads[i] < self.g.ground_load.mul(mass).mul(T::GRAVITY) {
                         self.swing_free = true;
                     }
                     let want = if inp.swing_land || inp.swing_parallel {
@@ -770,9 +826,10 @@ impl<T: Scalar> BalanceLoop<T> {
     }
 }
 
+#[cfg(feature = "ffi")]
 pub mod ffi;
 
-#[cfg(not(test))]
+#[cfg(all(feature = "ffi", not(test)))]
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     loop {}
@@ -782,14 +839,12 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 mod tests {
     use super::*;
 
-    #[test]
-    fn nan_and_missing_sensor_safe() {
-        let g64 = Gains::<f64>::defaults(100.0, 2.0, 100.0, 2.0, 0.8);
-        let mut bl = BalanceLoop::new(g64, 20.0, -0.05);
-        let bad = Inputs {
-            dt: 0.001,
-            tick: 1000,
-            mass: 20.0,
+    fn base_inp<T: Scalar>(tick: u32) -> Inputs<T> {
+        let f = T::from_f64;
+        Inputs {
+            dt: f(0.001),
+            tick,
+            mass: f(20.0),
             balance_enabled: true,
             still_gate: true,
             stage_b_ds: false,
@@ -797,56 +852,121 @@ mod tests {
             swing_land: false,
             swing_parallel: false,
             swing_ik: true,
-            com: [f64::NAN, 0.0, 0.9],
-            e: [0.0, 0.0],
-            sole_pos: [[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]],
+            com: [f(0.0), f(0.0), f(0.9)],
+            e: [f(0.0), f(0.0)],
+            sole_pos: [[f(-0.08), f(0.0), f(0.0)], [f(0.08), f(0.0), f(0.0)]],
             sole_on: [true, true],
-            foot_pos_xy: [[-0.08, 0.0], [0.08, 0.0]],
-            loads: [100.0, 100.0],
-            cop_meas: [0.0, 0.0],
+            foot_pos_xy: [[f(-0.08), f(0.0)], [f(0.08), f(0.0)]],
+            loads: [f(100.0), f(100.0)],
+            cop_meas: [f(0.0), f(0.0)],
             cop_valid: true,
-            head_gyro_xy: [0.0, 0.0],
-        };
+            head_gyro_xy: [f(0.0), f(0.0)],
+            roll_i_delta: f(0.0),
+        }
+    }
+
+    #[test]
+    fn nan_and_missing_sensor_safe() {
+        let g64 = Gains::<f64>::defaults(100.0, 2.0, 100.0, 2.0, 0.8);
+        let mut bl = BalanceLoop::new(g64, 20.0, -0.05);
+        let mut bad = base_inp::<f64>(1000);
+        bad.com[0] = f64::NAN;
         let out = bl.step(&bad);
         assert!(out.fault);
+        assert_eq!(out.fault_age_ticks, 1);
         assert_eq!(out.ankle_off, [-0.05, -0.05]);
+        let out_b = bl.step(&bad);
+        assert_eq!(out_b.fault_age_ticks, 2);
 
-        let missing_cop = Inputs {
-            com: [0.0, 0.0, 0.9],
-            cop_meas: [f64::NAN, f64::NAN],
-            cop_valid: false,
-            loads: [f64::NAN, 100.0],
-            ..bad
-        };
+        let mut missing_cop = base_inp::<f64>(1002);
+        missing_cop.cop_meas = [f64::NAN, f64::NAN];
+        missing_cop.cop_valid = false;
         let out2 = bl.step(&missing_cop);
         assert!(!out2.fault);
+        assert_eq!(out2.fault_age_ticks, 0);
         assert!(out2.ankle_off[0].is_finite());
         assert!(out2.hip_lean.is_finite());
     }
 
     #[test]
+    fn nan_load_does_not_set_swing_free() {
+        let g32 = Gains::<f32>::defaults(100.0, 2.0, 100.0, 2.0, 0.8);
+        let mut bl = BalanceLoop::new(g32, 20.0, -0.05);
+        for t in 0..600u32 {
+            bl.step(&base_inp::<f32>(t));
+        }
+        // Single support on L, R lifting with NaN load -> must NOT set swing_free
+        let mut lift_nan = base_inp::<f32>(600);
+        lift_nan.sole_on = [true, false];
+        lift_nan.loads = [200.0, f32::NAN];
+        let o_nan = bl.step(&lift_nan);
+        assert!(o_nan.load_fault[1]);
+        assert!(!bl.swing_free);
+        assert_eq!(o_nan.hip_roll_cmd[1], 0.0);
+
+        // Next tick with 0 N load DOES set swing_free
+        let mut lift_zero = lift_nan;
+        lift_zero.tick = 601;
+        lift_zero.loads = [200.0, 0.0];
+        let o_zero = bl.step(&lift_zero);
+        assert!(!o_zero.load_fault[1]);
+        assert!(bl.swing_free);
+    }
+
+    #[test]
+    fn sensor_gap_and_missed_ticks_no_ankle_kick() {
+        let g32 = Gains::<f32>::defaults(100.0, 2.0, 100.0, 2.0, 0.8);
+        for gap_ms in [1u32, 5, 20, 100] {
+            let mut bl_ref = BalanceLoop::new(g32, 20.0, -0.05);
+            let mut bl_nan = BalanceLoop::new(g32, 20.0, -0.05);
+            let mut bl_miss = BalanceLoop::new(g32, 20.0, -0.05);
+            for t in 0..600u32 {
+                let mut inp = base_inp::<f32>(t);
+                inp.com = [0.0, 0.05 * (t as f32) * 0.001, 0.9];
+                inp.e = [0.0, 0.05 * (t as f32) * 0.001];
+                bl_ref.step(&inp);
+                bl_nan.step(&inp);
+                bl_miss.step(&inp);
+            }
+            for dt_i in 0..gap_ms {
+                let t = 600 + dt_i;
+                let mut good = base_inp::<f32>(t);
+                good.com = [0.0, 0.05 * (t as f32) * 0.001, 0.9];
+                good.e = [0.0, 0.05 * (t as f32) * 0.001];
+                bl_ref.step(&good);
+
+                let mut bad = good;
+                bad.com[1] = f32::NAN;
+                let o = bl_nan.step(&bad);
+                assert!(o.fault);
+                assert_eq!(o.fault_age_ticks, dt_i + 1);
+            }
+            let t_rec = 600 + gap_ms;
+            let mut rec = base_inp::<f32>(t_rec);
+            rec.com = [0.0, 0.05 * (t_rec as f32) * 0.001, 0.9];
+            rec.e = [0.0, 0.05 * (t_rec as f32) * 0.001];
+            let o_ref = bl_ref.step(&rec);
+            let o_nan = bl_nan.step(&rec);
+            let o_miss = bl_miss.step(&rec);
+            assert!(!o_nan.fault);
+            let cop_tol = if gap_ms >= 100 { 0.045 } else { 0.015 };
+            let ank_tol = if gap_ms >= 100 { 0.080 } else { 0.025 };
+            assert!(o_nan.cop_cmd[1].abs() < 0.095 && o_miss.cop_cmd[1].abs() < 0.095);
+            assert!((o_nan.cop_cmd[1] - o_ref.cop_cmd[1]).abs() < cop_tol, "gap={gap_ms}ms: {} vs ref {}", o_nan.cop_cmd[1], o_ref.cop_cmd[1]);
+            assert!((o_miss.cop_cmd[1] - o_ref.cop_cmd[1]).abs() < cop_tol, "miss={gap_ms}ms: {} vs ref {}", o_miss.cop_cmd[1], o_ref.cop_cmd[1]);
+            assert!((o_nan.ankle_off[0] - o_ref.ankle_off[0]).abs() < ank_tol, "gap={gap_ms}ms ankle: {} vs ref {}", o_nan.ankle_off[0], o_ref.ankle_off[0]);
+        }
+    }
+
+    #[test]
     fn u32_tick_5h_and_wrap_match_t0() {
         let g32 = Gains::<f32>::defaults(100.0, 2.0, 100.0, 2.0, 0.8);
-        let mk = |tick: u32, idx: usize| Inputs::<f32> {
-            dt: 0.001,
-            tick,
-            mass: 20.0,
-            balance_enabled: true,
-            still_gate: true,
-            stage_b_ds: false,
-            swing: -1,
-            swing_land: false,
-            swing_parallel: false,
-            swing_ik: true,
-            com: [0.002 * ((idx as f32) * 0.01), -0.005, 0.9],
-            e: [0.002, -0.005],
-            sole_pos: [[-0.08, 0.0, 0.0], [0.08, 0.0, 0.0]],
-            sole_on: [true, true],
-            foot_pos_xy: [[-0.08, 0.0], [0.08, 0.0]],
-            loads: [100.0, 100.0],
-            cop_meas: [0.001, -0.004],
-            cop_valid: true,
-            head_gyro_xy: [0.0, 0.0],
+        let mk = |tick: u32, idx: usize| {
+            let mut inp = base_inp::<f32>(tick);
+            inp.com = [0.002 * ((idx as f32) * 0.01), -0.005, 0.9];
+            inp.e = [0.002, -0.005];
+            inp.cop_meas = [0.001, -0.004];
+            inp
         };
         let mut bl0 = BalanceLoop::new(g32, 20.0, -0.05);
         let mut bl5h = BalanceLoop::new(g32, 20.0, -0.05);

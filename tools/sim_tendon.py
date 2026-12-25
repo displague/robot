@@ -391,6 +391,7 @@ class Rig:
         self.com_margin = (0.0, 0.0)
         self.cop_cmd = np.zeros(2)
         self._rust_bl = None
+        self._rust_roll_i_delta = 0.0
         for w in self.w:
             w["_trim"], w["_locked"], w["_slipping"], w["_backdriven"] = 0.0, False, False, 0
             m.eq_data[w["eq_stick"]][0] = 0.0          # gear and drum start together (the clutch has not slipped)
@@ -1629,6 +1630,7 @@ def scenarios():
                 xs = [c[0][0] for c in r.soles()]
                 dx = sum((w[j] - r.weight[j]) * xs[j] for j in range(2))
                 r._roll_i -= dx / big
+                r._rust_roll_i_delta = getattr(r, "_rust_roll_i_delta", 0.0) - dx / big
             r.weight = w
 
         def restore_rolls(side, dt):

@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "no_std 1 kHz leg-node balance loop (f32 and f64) matching sim_tendon.Rig.balance_loop"
 
+[features]
+ffi = []
+
 [lib]
 crate-type = ["rlib", "cdylib"]
 
