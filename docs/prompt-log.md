@@ -1433,3 +1433,16 @@ CoM deadband, looser swing-foot path, relaxed carry arms) with 2%-jittered paire
   `SWING_IK_TAU=1.0` gives no measurable saving (`< 2 SE`) and `hot 0.04 s` on `step_held`; `ARM_CARRY_DEADBAND=0.03`
   costs `+347.8 ± 8.4 J` (seed `5`) and `+333.9 ± 6.5 J` (seed `6`) across 5 paired repeats on `pillowbag`.
 - `tools/sim_tendon.py` keeps `COM_DEADBAND = 0.0` and `ARM_CARRY_DEADBAND = 0.0` as off flags; no defaults changed.
+
+## P-096 (2026-12-24) 1 kHz leg-node balance loop in `no_std` Rust
+
+From the hub task `rust-balance-loop-esp32` (host part only; not an owner prompt): port `Rig.balance_loop()` to a
+`no_std` Rust crate (`firmware/balance_loop_rs/`) in `f32` and `f64`, test recorded-input and closed-loop SIL parity,
+and give a provisional C-vs-Rust recommendation.
+
+- `docs/60-rust-balance-loop.md`: `BalanceLoop<f32>` (`440 B`) uses wrapping `u32` 1 ms ticks (fixing an `f32`
+  `t=0.500 s` `bal_start` 1 ms boundary stall and `>8192 s` precision loss). Recorded-input parity: `f64`
+  `1.39e-17`–`1.11e-16`, `f32` `4.12e-07`–`2.36e-06` (`stand`, `push30`, `onefoot`, `step`, `walk`); closed-loop SIL
+  matches `sim/baseline.json` verdicts and flags on all 11 tested scenes (`stand`..`walk`) in `f64` and `f32`.
+- Provisional recommendation: keep leg-node firmware in C99 (matching `firmware/bench_logger/`) until board measurements
+  of 1 kHz loop jitter and CAN/I2C latency settle whether a second Xtensa toolchain is warranted.
