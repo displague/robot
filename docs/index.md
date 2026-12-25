@@ -97,6 +97,12 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | --- | --- |
 | [55 - Static walk in wind: gating lift and transfer release on the leaned CoM and holding lateral settle press (P-090, D-084)](55-walk-in-wind.md) | Gating unloaded() and transfer_plan() release on the leaned lateral CoM (e[0] + lean_xy[0]) and blending non-retracting landed-leg press with lateral lean (min(1, \|lean_xy[0]\| / 0.002)) raises walk in steady 3-7 m/s wind from 6/12 to 9/12 conditions (7 m/s lateral 0/1 -> 1/1 on both sides, 5 m/s left 0/1 -> 1/1) while keeping step at 11/12 and no-wind regress.py identical to sim/baseline.json; gusts show no improvement |
 
+## control
+
+| Doc | Summary |
+| --- | --- |
+| [Relaxed control and variability](59-relaxed-control.md) | Testing three minimal-intervention relaxations (planted CoM deadband, looser swing-foot IK, carrying arm deadband); none is free across all scenes, so defaults stay unchanged. |
+
 ## Reference
 
 | Page | What |

@@ -1422,3 +1422,15 @@ trajectory and 42-row grid parity against Python, and record timings.
 - **Blender 3.2.2 builds wrong parts from the older generators,** from the v0.7.0 source too: the bank housing loses a
   mounting tab, the torso shells come out solid and the finger parts lose volume, with no error. `winch_max.py` passes
   its own test there. Noted in the `release` and `cad-generators` skills.
+
+## P-095 (2026-12-24) Relaxed control and variability
+
+From the hub task `relaxed-control-variability` (not an owner prompt): test minimal-intervention relaxations (planted
+CoM deadband, looser swing-foot path, relaxed carry arms) with 2%-jittered paired seeds and `tools/chain.py`.
+
+- `docs/59-relaxed-control.md`: none of the three directions is free across all scenes: `COM_DEADBAND=0.008` saves on
+  `push10..40` and `step_held` (`-87.0 ± 23.9 J`) but costs `+28.2 ± 11.2 J` on `walk` and `+2.3 ± 0.7 J` on `gust`;
+  `SWING_IK_TAU=1.0` costs `+4.2 ± 2.2 J` on `walk` and `hot 0.04 s` on `step_held`; `ARM_CARRY_DEADBAND=0.03` saves
+  `-3` to `-92 J` on heavier bags (seeds `0..4`) but costs `+307..+378 J` on `pillowbag` (seeds `5..6`, paired
+  `+70.6 ± 71.4 J`).
+- `tools/sim_tendon.py` keeps `COM_DEADBAND = 0.0` and `ARM_CARRY_DEADBAND = 0.0` as off flags; no defaults changed.
