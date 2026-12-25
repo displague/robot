@@ -39,6 +39,7 @@ A home-printable, fishing-line tendon humanoid, so far entirely in simulation. T
 | [59 - Relaxed control and variability (P-095)](59-relaxed-control.md) | Testing three minimal-intervention relaxations (planted CoM deadband, looser swing-foot IK, carrying arm deadband); none is free at the tested settings, so defaults stay unchanged. |
 | [60 - 1 kHz leg-node balance loop in no_std Rust (P-096)](60-rust-balance-loop.md) | Port of Rig.balance_loop to no_std Rust (f32 and f64), sensor/bus mapping, recorded and closed-loop parity across 11 scenes, ESP32-S3 budget sum, and provisional C-vs-Rust recommendation. |
 | [61 - Per-sensor latency and rate limits for the leg-node balance loop (P-097, D-085 proposed)](61-balance-latency-per-sensor.md) | Opt-in per-path causal sensor, CAN, and motor-command sweep (pelvis IMU, joint encoders, own sole loads, other-leg CAN, PCA9685 motor command); replaces D-044's single 5 ms rule with per-path limits and hardware requirements. |
+| [62 - Sensor noise, quantization, INL, and IMU fusion limits (P-098, D-085 proposed)](62-balance-sensor-noise.md) | Opt-in noise, 12-bit quantization, INL, and 1 kHz gyro+accel fusion sweeps on PerPathSensedRig; no combined run walks reliably yet (16/20 at best); single-error limits are ~0.5 deg fixed tilt, 0.1-0.25 deg RMS drifting tilt and ~0.1 deg INL; both IMUs need calibration, and naive foot-derived position is unusable. |
 
 ## Drives, mass and energy
 

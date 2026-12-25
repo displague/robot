@@ -1461,3 +1461,17 @@ jitter, `20` seeds near limits).
   `1085.5 J` `ideal`) does not; `320 Hz` load (`(d-320)`: `20/20`, `1348.1±100.7 J`, `p = 1`) is indistinguishable
   from `1 kHz`. Proposes `D-085` from `(c)`/`(d-320)` combination limits (`Sg = 0` everywhere; noise, bias, 12-bit
   steps, and raw-IMU fusion remain unmodelled).
+
+## P-098 (2026-12-25) Sensor noise, quantization, INL, and IMU fusion limits
+
+From the hub task `balance-sensor-noise-fidelity` (not an owner prompt): add opt-in `AS5600` 12-bit steps/INL/noise,
+`BNO085` tilt/drift, `ICM-42688-P` `1 kHz` gyro+accel fusion, `320 Hz` sole load noise, and naive `pos_from_foot`
+reconstruction to `PerPathSensedRig` (`tools/sensor_sweep.py`).
+
+- `docs/62-balance-sensor-noise.md`: `12-bit` steps pass `5/5` alone (`walk` `1350.2 J`), `320 Hz` load noise passes
+  `5/5` (`walk` `1086.0 J`), and naive `pos_from_foot` at `200 Hz` is unusable (`walk` `2801.9 J`, `4/5`). Tolerated
+  limits on `(c)` + `320 Hz` load: `~0.5°` fixed tilt (`1.0°` `3/5`), `0.1-0.25°` RMS drifting (`~1 s`) tilt (rough `0.25°` `4/5`,
+  `0.5°` `1/5`; smooth `5/5` and `3/5`), and `~0.1°` INL (`0.5°` `0/5`, uncalibrated `±1.0°` `1/5`). Both IMUs fail `0/5` uncalibrated; in
+  20-seed combined `walk` (`320 Hz` load noise + `12-bit` + `0.1°` INL), calibrated `ICM-42688-P` (`0.05°/s`, `3 mg`,
+  `kp_acc=1.0`) gives `13/20` and `BNO085` (`400 Hz` @ `0.1°` slow tilt) gives `16/20`. No noisy combination
+  walks reliably yet. Amends `D-085 (proposed)`.
