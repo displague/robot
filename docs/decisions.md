@@ -1090,22 +1090,34 @@ Reverses if: a gait controller replaces `take_step` / `transfer_plan` or handles
 
 ## D-085 (proposed, 2026-12-25) Replace D-044's single 5 ms delay rule with per-path combination limits
 
-Why: P-097, docs/61. Extending `tools/sensor_sweep.py` (`PerPathSensedRig`, opt-in, default off) with causal
-sample-and-hold + age + jitter and rebuilt CoM/sole kinematics shows that D-044's single 5 ms limit hides large
-per-path differences. Reading the planned buses sequentially (`(a)`) fails `push40` (`4/5`) and `walk` (`4/5`).
-With every other path at `(c)`, a `400 Hz` IMU with `0.5 ms` jitter (`(b)`: `34/40` `walk`, `p = 0.026`) and an
-`80 SPS` sole load (`(d-80)`: `33/40` `walk`, `p = 0.012`) each lose walks that `(c)` (`40/40`, `1394.9±121.5 J`,
+Why: P-097, P-098, docs/61, docs/62. Extending `tools/sensor_sweep.py` (`PerPathSensedRig`, opt-in, default off)
+with causal sample-and-hold + age + jitter and rebuilt CoM/sole kinematics shows that D-044's single 5 ms limit
+hides large per-path differences. Reading the planned buses sequentially (`(a)`) fails `push40` (`4/5`) and `walk`
+(`4/5`). With every other path at `(c)`, a `400 Hz` IMU with `0.5 ms` jitter (`(b)`: `34/40` `walk`, `p = 0.026`)
+and an `80 SPS` sole load (`(d-80)`: `33/40` `walk`, `p = 0.012`) each lose walks that `(c)` (`40/40`, `1394.9±121.5 J`,
 `+29%` vs `1085.5 J` `ideal`) does not; `320 Hz` load (`(d-320)`: `20/20`, `p = 1`) is not distinguishable from
-`1 kHz`. Single-path limits (e.g. encoder `5 ms`, IMU `5 ms`) are not budgets; the limits below come from `(c)` and
-`(d-320)` as combinations (`Sg = 0`):
+`1 kHz`. Single-path limits (e.g. encoder `5 ms`, IMU `5 ms`) are not budgets; the rate/age limits below come from
+`(c)` and `(d-320)` as combinations (`Sg = 0`).
+
+Adding sensor noise, `12-bit` quantization, INL, and `1 kHz` gyro+accel fusion (`docs/62`, `P-098`) shows:
+- Tolerated pelvis tilt error is `~0.5°` fixed bias (`1.0°` drops `walk` to `3/5`) and `~0.1°` RMS slow (`1 s`)
+  dynamic tilt (`0.25°` drops to `4/5`, `0.5°` to `1/5`).
+- `AS5600` `12-bit` quantization passes `5/5` alone, but tolerated encoder INL is `~0.1°` (`0.5°` fails `walk` `0/5`;
+  uncalibrated `±1.0°` INL fails `1/5`).
+- **Both IMUs need calibration**: uncalibrated `BNO085` (`1.5°`/`2.5°`) and uncalibrated `ICM-42688-P` (`±0.5°/s`,
+  `±25 mg`) fail `walk` `0/5`; in 20-seed combined `walk` (`320 Hz` load noise + `12-bit` + `0.1°` INL), calibrated
+  `ICM-42688-P` (`0.05°/s`, `3 mg`, `kp_acc=1.0`) passes `13/20` and `BNO085` (`400 Hz` @ `0.1°` slow tilt) passes
+  `16/20`.
+- A **pelvis position/velocity estimator** (leg odometry + IMU) is still missing: naive stance-foot differentiation at
+  `200 Hz` (`pos_from_foot`) inflates `walk` to `2801.9 J` (`4/5`).
 
 Proposed limits:
-- Pelvis IMU: `1 kHz` at `2 ms` effective age (`0.2 ms` jitter);
-- Own sole loads (`load`): `>= 320 Hz` (`1 ms` age);
-- Joint encoders (`enc`): `200 Hz` at `3 ms` effective age, on a dedicated core/bus;
+- Pelvis IMU: `1 kHz` at `2 ms` effective age (`0.2 ms` jitter), calibrated to `<= 0.5°` fixed / `~0.1°` RMS dynamic tilt;
+- Own sole loads (`load`): `>= 320 Hz` (`1 ms` age; `1%` gain + `0.5 N` noise tolerated);
+- Joint encoders (`enc`): `200 Hz` at `3 ms` effective age, on a dedicated core/bus, `12-bit`, INL calibrated to `<= 0.1°`;
 - Other-leg CAN (`can`): `200 Hz` at `2 ms` age;
 - Motor command (`cmd`): `1 kHz` at `2 ms` age (`12-bit` steps).
 
 Alternative: keep D-044's single 5 ms uniform limit (cannot be met sequentially with `BNO085`/`AS5600`/`HX711`).
-Reverses if: noise/bias/12-bit/fusion checks change the combination limits, or hardware bench tests on ESP32-S3
-show different bus latencies or a single-node CAN controller is adopted.
+Reverses if: accel-gated EKF fusion, leg-odometry `com_v` estimation, or hardware bench tests on ESP32-S3 change the
+combination limits or a single-node CAN controller is adopted.

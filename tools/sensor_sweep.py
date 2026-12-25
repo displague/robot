@@ -293,6 +293,35 @@ def _copy_val(v):
     return v
 
 
+def _quat_mul(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array([
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    ])
+
+
+def _quat_from_rotvec(v):
+    ang = float(np.linalg.norm(v))
+    if ang < 1e-12:
+        return np.array([1.0, 0.5 * v[0], 0.5 * v[1], 0.5 * v[2]])
+    ha = 0.5 * ang
+    s = math.sin(ha) / ang
+    return np.array([math.cos(ha), v[0] * s, v[1] * s, v[2] * s])
+
+
+def _quat_to_mat(q):
+    w, x, y, z = q
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+
+
 class PerPathSensedRig(st.Rig):
     """Opt-in per-path causal sensor/bus/command model (docs/61).
 
@@ -307,9 +336,11 @@ class PerPathSensedRig(st.Rig):
 
     def __init__(self, paths=None, seed=0, enc_in_joint=True, enc_in_bal=True, two_views=True):
         self.paths = dict(
-            imu=dict(rate=1000, age=0.0, jitter=0.0),
-            enc=dict(rate=1000, age=0.0, jitter=0.0),
-            load=dict(rate=1000, age=0.0, jitter=0.0),
+            imu=dict(rate=1000, age=0.0, jitter=0.0, tilt_bias_deg=0.0, tilt_ou_deg=0.0, tilt_ou_tau=1.0,
+                     tilt_white_deg=0.0, yaw_drift_dps=0.0, fusion=0, gyro_noise=0.0011, gyro_bias=0.0087,
+                     acc_noise=0.015, acc_bias=0.25, kp_acc=1.0, pos_from_foot=0, bias_fixed=0),
+            enc=dict(rate=1000, age=0.0, jitter=0.0, bits=0, inl_deg=0.0, inl_fixed=0, noise_deg=0.0, lpf_tau=0.0),
+            load=dict(rate=1000, age=0.0, jitter=0.0, gain=0.0, noise=0.0),
             can=dict(rate=1000, age=0.0, jitter=0.0),
             cmd=dict(rate=1000, age=0.0, jitter=0.0, quant=0),
         )
@@ -320,7 +351,9 @@ class PerPathSensedRig(st.Rig):
         self.enc_in_bal = enc_in_bal
         self.two_views = two_views
         self._prng = np.random.default_rng(2000 + seed)
+        self._nrng = np.random.default_rng(3000 + seed)
         self._kin_data = None
+        self._pos_data = None
         self._in_perpath_control = False
         super().__init__()
         self._leg_l_q = [w["q"] for w in self.w if ".L_" in w["name"] and w["name"].split(".")[0] in ("thigh", "shank", "foot")]
@@ -334,11 +367,40 @@ class PerPathSensedRig(st.Rig):
         self._kin_data.qpos[:] = self.data.qpos
         mujoco.mj_kinematics(self.model, self._kin_data)
         mujoco.mj_comPos(self.model, self._kin_data)
+        self._pos_data = mujoco.MjData(self.model)
         self._ch = {k: CausalChannel(self.paths[k]["rate"], self.paths[k]["age"], self.paths[k].get("jitter", 0.0),
                                      self._prng) for k in ("imu", "enc", "load", "can", "cmd")}
         self._prev_enc_q = None
         self._prev_enc_t = None
         self._enc_dq = np.zeros(self.model.nq)
+        # Opt-in noise / fusion state
+        imu_c = self.paths["imu"]
+        enc_c = self.paths["enc"]
+        load_c = self.paths["load"]
+        if imu_c.get("bias_fixed", 0):
+            th = self._nrng.uniform(0.0, 2.0 * math.pi)
+            self._imu_tilt_bias = math.radians(imu_c["tilt_bias_deg"]) * np.array([math.cos(th), math.sin(th)])
+            gv = self._nrng.standard_normal(3)
+            av = self._nrng.standard_normal(3)
+            self._imu_gyro_bias = imu_c["gyro_bias"] * gv / max(1e-12, float(np.linalg.norm(gv)))
+            self._imu_acc_bias = imu_c["acc_bias"] * av / max(1e-12, float(np.linalg.norm(av)))
+        else:
+            self._imu_tilt_bias = math.radians(imu_c["tilt_bias_deg"]) * self._nrng.standard_normal(2)
+            self._imu_gyro_bias = imu_c["gyro_bias"] * self._nrng.standard_normal(3)
+            self._imu_acc_bias = imu_c["acc_bias"] * self._nrng.standard_normal(3)
+        self._imu_tilt_ou = np.zeros(2)
+        self._imu_q_est = self.data.qpos[self.rq + 3:self.rq + 7].copy()
+        self._imu_last_t = 0.0
+        if enc_c.get("inl_fixed", 0):
+            self._enc_inl_amp = math.radians(enc_c["inl_deg"]) * np.ones(self.model.nq)
+        else:
+            self._enc_inl_amp = math.radians(enc_c["inl_deg"]) * self._nrng.uniform(-1.0, 1.0, self.model.nq)
+        self._enc_inl_phase = self._nrng.uniform(0.0, 2.0 * math.pi, self.model.nq)
+        self._enc_filt_q = None
+        self._load_gain = 1.0 + load_c["gain"] * self._nrng.standard_normal((2, 4))
+        self._stance_foot_idx = 0
+        self._stance_anchor = self.data.xpos[self.feet[0]] + self.data.xmat[self.feet[0]].reshape(3, 3) @ np.array(st.SOLE_CENTRE)
+
         self._views = {s: {f: _copy_val(getattr(self, f)) for f in _VIEW_FIELDS if hasattr(self, f)} for s in ("L", "R")}
         self._roll_i_seen = self._roll_i
         self._active_view = None
@@ -369,23 +431,97 @@ class PerPathSensedRig(st.Rig):
                 out[k] += f6[0] * np.array(w)
         return out
 
-    def _sample_all(self, t, force=False):
+    def _sample_enc_values(self, t):
+        enc_c = self.paths["enc"]
+        q_now = self.data.qpos.copy()
+        if enc_c["inl_deg"] > 0.0 or enc_c["noise_deg"] > 0.0 or enc_c["lpf_tau"] > 0.0 or enc_c["bits"] > 0:
+            q_m = q_now.copy()
+            if enc_c["inl_deg"] > 0.0:
+                q_m = q_m + self._enc_inl_amp * np.sin(q_m + self._enc_inl_phase)
+            if enc_c["noise_deg"] > 0.0:
+                q_m = q_m + math.radians(enc_c["noise_deg"]) * self._nrng.standard_normal(self.model.nq)
+            if enc_c["lpf_tau"] > 0.0:
+                dt_e = (t - self._prev_enc_t) if self._prev_enc_t is not None else (1.0 / enc_c["rate"])
+                a_e = dt_e / (enc_c["lpf_tau"] + dt_e)
+                if self._enc_filt_q is None:
+                    self._enc_filt_q = q_m.copy()
+                else:
+                    self._enc_filt_q = self._enc_filt_q + a_e * (q_m - self._enc_filt_q)
+                q_m = self._enc_filt_q.copy()
+            if enc_c["bits"] > 0:
+                step = (2.0 * math.pi) / float(1 << int(enc_c["bits"]))
+                for w in self.w:
+                    qi = w["q"]
+                    q_m[qi] = round(q_m[qi] / step) * step
+            q_now = q_m
+        if self._prev_enc_q is not None and t > self._prev_enc_t + 1e-9:
+            dq_now = (q_now - self._prev_enc_q) / (t - self._prev_enc_t)
+        else:
+            dq_now = np.zeros(self.model.nq)
+        self._prev_enc_q = q_now
+        self._prev_enc_t = t
+        return q_now, dq_now
+
+    def _sample_load_values(self):
+        raw = self._corners_raw()
+        load_c = self.paths["load"]
+        if load_c["gain"] > 0.0 or load_c["noise"] > 0.0:
+            r = np.clip(self._load_gain * raw + load_c["noise"] * self._nrng.standard_normal(raw.shape), 0.0, 400.0)
+            return np.where(r < 1.0, 0.0, r)
+        return raw
+
+    def _sample_imu_value(self, t):
         d = self.data
+        imu_c = self.paths["imu"]
+        pose = d.qpos[self.rq:self.rq + 7].copy()
+        if imu_c["fusion"]:
+            dt_i = max(1e-4, t - self._imu_last_t) if t > self._imu_last_t else (1.0 / imu_c["rate"])
+            self._imu_last_t = t
+            R_true = _quat_to_mat(pose[3:7])
+            # Body-frame angular velocity and specific force (world qacc - g, rotated to body)
+            omega = d.qvel[3:6] + self._imu_gyro_bias + imu_c["gyro_noise"] * self._nrng.standard_normal(3)
+            acc_world = d.qacc[0:3] - np.array([0.0, 0.0, -9.81])
+            acc_body = R_true.T @ acc_world + self._imu_acc_bias + imu_c["acc_noise"] * self._nrng.standard_normal(3)
+            # Complementary/Mahony attitude step on quaternion
+            R_est = _quat_to_mat(self._imu_q_est)
+            a_norm = float(np.linalg.norm(acc_body))
+            corr = np.zeros(3)
+            if a_norm > 1.0:
+                v_acc = acc_body / a_norm
+                v_est = R_est.T @ np.array([0.0, 0.0, 1.0])
+                corr = float(imu_c["kp_acc"]) * np.cross(v_acc, v_est)
+            dq = _quat_from_rotvec((omega + corr) * dt_i)
+            q_new = _quat_mul(self._imu_q_est, dq)
+            self._imu_q_est = q_new / float(np.linalg.norm(q_new))
+            pose[3:7] = self._imu_q_est
+        elif (imu_c["tilt_bias_deg"] > 0.0 or imu_c["tilt_ou_deg"] > 0.0
+              or imu_c["tilt_white_deg"] > 0.0 or imu_c["yaw_drift_dps"] > 0.0):
+            dt_i = max(1e-4, t - self._imu_last_t) if t > self._imu_last_t else (1.0 / imu_c["rate"])
+            self._imu_last_t = t
+            if imu_c["tilt_ou_deg"] > 0.0:
+                tau = max(1e-3, imu_c["tilt_ou_tau"])
+                sig = math.radians(imu_c["tilt_ou_deg"])
+                self._imu_tilt_ou += (-self._imu_tilt_ou * dt_i / tau
+                                      + sig * math.sqrt(2.0 * dt_i / tau) * self._nrng.standard_normal(2))
+            white = math.radians(imu_c["tilt_white_deg"]) * self._nrng.standard_normal(2) if imu_c["tilt_white_deg"] > 0.0 else 0.0
+            rp = self._imu_tilt_bias + self._imu_tilt_ou + white
+            yaw = math.radians(imu_c["yaw_drift_dps"]) * t
+            q_tilt = _quat_from_rotvec(np.array([rp[0], rp[1], 0.0]))
+            q_yaw = _quat_from_rotvec(np.array([0.0, 0.0, yaw]))
+            pose[3:7] = _quat_mul(q_yaw, _quat_mul(q_tilt, pose[3:7]))
+        return pose
+
+    def _sample_all(self, t, force=False):
         if force or t >= self._ch["imu"].next_t - 1e-9:
-            self._ch["imu"].push(t, d.qpos[self.rq:self.rq + 7].copy())
+            self._ch["imu"].push(t, self._sample_imu_value(t))
         if force or t >= self._ch["enc"].next_t - 1e-9:
-            q_now = d.qpos.copy()
-            if self._prev_enc_q is not None and t > self._prev_enc_t + 1e-9:
-                dq_now = (q_now - self._prev_enc_q) / (t - self._prev_enc_t)
-            else:
-                dq_now = np.zeros(self.model.nq)
-            self._prev_enc_q = q_now
-            self._prev_enc_t = t
-            self._ch["enc"].push(t, (q_now, dq_now))
+            self._ch["enc"].push(t, self._sample_enc_values(t))
         if force or t >= self._ch["load"].next_t - 1e-9:
-            self._ch["load"].push(t, self._corners_raw())
+            self._ch["load"].push(t, self._sample_load_values())
         if force or t >= self._ch["can"].next_t - 1e-9:
-            self._ch["can"].push(t, (d.qpos.copy(), self._corners_raw()))
+            can_q = self._prev_enc_q.copy() if self._prev_enc_q is not None else self.data.qpos.copy()
+            can_l = self._ch["load"].buf[-1][2].copy() if self._ch["load"].buf else self._corners_raw()
+            self._ch["can"].push(t, (can_q, can_l))
 
     def _build_view_kinematics(self, side, t_now):
         d, kd = self.data, self._kin_data
@@ -406,6 +542,20 @@ class PerPathSensedRig(st.Rig):
             else:
                 for qi in self._leg_r_q + self._upper_q if side == "L" else self._leg_l_q + self._upper_q:
                     kd.qpos[qi] = can_q[qi]
+            if self.paths["imu"].get("pos_from_foot", 0):
+                # Derive pelvis world position from stance foot + delayed encoders + delayed pelvis orientation
+                st_idx = 1 if self.swing == "L" else (0 if self.swing == "R" else (0 if own_loads[0].sum() >= can_loads[1].sum() else 1))
+                if st_idx != self._stance_foot_idx:
+                    b_st = self.feet[st_idx]
+                    self._stance_anchor = d.xpos[b_st] + d.xmat[b_st].reshape(3, 3) @ np.array(st.SOLE_CENTRE)
+                    self._stance_foot_idx = st_idx
+                pd = self._pos_data
+                pd.qpos[:] = kd.qpos
+                pd.qpos[self.rq:self.rq + 3] = 0.0
+                mujoco.mj_kinematics(self.model, pd)
+                b_st = self.feet[self._stance_foot_idx]
+                sole_rel = pd.xpos[b_st] + pd.xmat[b_st].reshape(3, 3) @ np.array(st.SOLE_CENTRE)
+                kd.qpos[self.rq:self.rq + 3] = self._stance_anchor - sole_rel
             loads = np.array([own_loads[0], can_loads[1]]) if side == "L" else np.array([can_loads[0], own_loads[1]])
         else:
             loads = self._corners_raw()
@@ -414,8 +564,15 @@ class PerPathSensedRig(st.Rig):
         return loads
 
     def _is_zero_delay(self):
-        return all(self.paths[k]["rate"] >= 1000 and self.paths[k]["age"] == 0.0 and self.paths[k].get("jitter", 0.0) == 0.0
-                   for k in ("imu", "enc", "load", "can", "cmd")) and self.paths["cmd"].get("quant", 0) == 0
+        imu_c, enc_c, load_c = self.paths["imu"], self.paths["enc"], self.paths["load"]
+        has_noise = (imu_c["tilt_bias_deg"] > 0.0 or imu_c["tilt_ou_deg"] > 0.0 or imu_c["tilt_white_deg"] > 0.0
+                     or imu_c["yaw_drift_dps"] > 0.0 or imu_c["fusion"] > 0 or imu_c["pos_from_foot"] > 0
+                     or enc_c["bits"] > 0 or enc_c["inl_deg"] > 0.0 or enc_c["noise_deg"] > 0.0 or enc_c["lpf_tau"] > 0.0
+                     or load_c["gain"] > 0.0 or load_c["noise"] > 0.0)
+        return (not has_noise
+                and all(self.paths[k]["rate"] >= 1000 and self.paths[k]["age"] == 0.0 and self.paths[k].get("jitter", 0.0) == 0.0
+                        for k in ("imu", "enc", "load", "can", "cmd"))
+                and self.paths["cmd"].get("quant", 0) == 0)
 
     def _load_view(self, side):
         for f, v in self._views[side].items():
@@ -515,7 +672,10 @@ class PerPathSensedRig(st.Rig):
 
         # Joint-loop control using encoder path if enabled and non-zero delay
         enc_cfg = self.paths["enc"]
-        use_enc_jnt = self.enc_in_joint and (enc_cfg["rate"] < 1000 or enc_cfg["age"] > 0.0 or enc_cfg.get("jitter", 0.0) > 0.0)
+        use_enc_jnt = self.enc_in_joint and (
+            enc_cfg["rate"] < 1000 or enc_cfg["age"] > 0.0 or enc_cfg.get("jitter", 0.0) > 0.0
+            or enc_cfg["bits"] > 0 or enc_cfg["inl_deg"] > 0.0 or enc_cfg["noise_deg"] > 0.0 or enc_cfg["lpf_tau"] > 0.0
+        )
         d = self.data
         saved_q = saved_dq = None
         if use_enc_jnt:
@@ -668,7 +828,7 @@ def perpath_one(spec, scene, seed="0", jitter_pct="2", enc_joint="1", enc_bal="1
 
 def perpath_sweep(specs, scenes, seeds, jitter_pct="2", enc_joint="1", enc_bal="1", two_views="1"):
     runs = [(sp, sc, sd) for sp in specs for sc in scenes for sd in seeds]
-    jobs = min(8, int(os.environ.get("JOBS", 6)))
+    jobs = min(12, int(os.environ.get("JOBS", 6)))
     live, res, todo = [], {}, list(runs)
     while todo or live:
         while todo and len(live) < jobs:
