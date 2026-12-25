@@ -1087,3 +1087,25 @@ Alternative: gate only (8/12 `walk`, misses 5 m/s left); press only (6/12 `walk`
 sagittal lean too (`any(lean_xy != 0)`, 9/12 `walk`, but loses `step` head 7 m/s); also disable `LEAN_STAGGER`
 height snap during `swing is None` (breaks 5 m/s headwind `w4`).
 Reverses if: a gait controller replaces `take_step` / `transfer_plan` or handles wind lean in single support.
+
+## D-085 (proposed, 2026-12-25) Replace D-044's single 5 ms delay rule with per-path combination limits
+
+Why: P-097, docs/61. Extending `tools/sensor_sweep.py` (`PerPathSensedRig`, opt-in, default off) with causal
+sample-and-hold + age + jitter and rebuilt CoM/sole kinematics shows that D-044's single 5 ms limit hides large
+per-path differences. Reading the planned buses sequentially (`(a)`) fails `push40` (`4/5`) and `walk` (`4/5`).
+With every other path at `(c)`, a `400 Hz` IMU with `0.5 ms` jitter (`(b)`: `34/40` `walk`, `p = 0.026`) and an
+`80 SPS` sole load (`(d-80)`: `33/40` `walk`, `p = 0.012`) each lose walks that `(c)` (`40/40`, `1394.9±121.5 J`,
+`+29%` vs `1085.5 J` `ideal`) does not; `320 Hz` load (`(d-320)`: `20/20`, `p = 1`) is not distinguishable from
+`1 kHz`. Single-path limits (e.g. encoder `5 ms`, IMU `5 ms`) are not budgets; the limits below come from `(c)` and
+`(d-320)` as combinations (`Sg = 0`):
+
+Proposed limits:
+- Pelvis IMU: `1 kHz` at `2 ms` effective age (`0.2 ms` jitter);
+- Own sole loads (`load`): `>= 320 Hz` (`1 ms` age);
+- Joint encoders (`enc`): `200 Hz` at `3 ms` effective age, on a dedicated core/bus;
+- Other-leg CAN (`can`): `200 Hz` at `2 ms` age;
+- Motor command (`cmd`): `1 kHz` at `2 ms` age (`12-bit` steps).
+
+Alternative: keep D-044's single 5 ms uniform limit (cannot be met sequentially with `BNO085`/`AS5600`/`HX711`).
+Reverses if: noise/bias/12-bit/fusion checks change the combination limits, or hardware bench tests on ESP32-S3
+show different bus latencies or a single-node CAN controller is adopted.
