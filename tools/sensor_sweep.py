@@ -337,6 +337,7 @@ class PerPathSensedRig(st.Rig):
     def __init__(self, paths=None, seed=0, enc_in_joint=True, enc_in_bal=True, two_views=True):
         self.paths = dict(
             imu=dict(rate=1000, age=0.0, jitter=0.0, tilt_bias_deg=0.0, tilt_ou_deg=0.0, tilt_ou_tau=1.0,
+                     tilt_smooth_deg=0.0,
                      tilt_white_deg=0.0, yaw_drift_dps=0.0, fusion=0, gyro_noise=0.0011, gyro_bias=0.0087,
                      acc_noise=0.015, acc_bias=0.25, kp_acc=1.0, pos_from_foot=0, bias_fixed=0),
             enc=dict(rate=1000, age=0.0, jitter=0.0, bits=0, inl_deg=0.0, inl_fixed=0, noise_deg=0.0, lpf_tau=0.0),
@@ -352,6 +353,7 @@ class PerPathSensedRig(st.Rig):
         self.two_views = two_views
         self._prng = np.random.default_rng(2000 + seed)
         self._nrng = np.random.default_rng(3000 + seed)
+        self._smooth_rng = np.random.default_rng(7000 + seed)
         self._kin_data = None
         self._pos_data = None
         self._in_perpath_control = False
@@ -389,6 +391,8 @@ class PerPathSensedRig(st.Rig):
             self._imu_gyro_bias = imu_c["gyro_bias"] * self._nrng.standard_normal(3)
             self._imu_acc_bias = imu_c["acc_bias"] * self._nrng.standard_normal(3)
         self._imu_tilt_ou = np.zeros(2)
+        self._imu_smooth = np.zeros(2)
+        self._imu_smooth_rate = np.zeros(2)
         self._imu_q_est = self.data.qpos[self.rq + 3:self.rq + 7].copy()
         self._imu_last_t = 0.0
         if enc_c.get("inl_fixed", 0):
@@ -495,16 +499,25 @@ class PerPathSensedRig(st.Rig):
             self._imu_q_est = q_new / float(np.linalg.norm(q_new))
             pose[3:7] = self._imu_q_est
         elif (imu_c["tilt_bias_deg"] > 0.0 or imu_c["tilt_ou_deg"] > 0.0
-              or imu_c["tilt_white_deg"] > 0.0 or imu_c["yaw_drift_dps"] > 0.0):
+              or imu_c["tilt_white_deg"] > 0.0 or imu_c["yaw_drift_dps"] > 0.0 or imu_c["tilt_smooth_deg"] > 0.0):
             dt_i = max(1e-4, t - self._imu_last_t) if t > self._imu_last_t else (1.0 / imu_c["rate"])
+            dt_s = t - self._imu_last_t
             self._imu_last_t = t
+            if imu_c["tilt_smooth_deg"] > 0.0 and dt_s > 0.0:
+                # Critically damped 2nd-order noise: same rms and ~tau correlation as the OU term, but its
+                # rate is finite, so 1 kHz differentiation does not turn it into velocity noise.
+                a = 2.0 / max(1e-3, imu_c["tilt_ou_tau"])
+                sig = math.radians(imu_c["tilt_smooth_deg"])
+                self._imu_smooth_rate += ((-2.0 * a * self._imu_smooth_rate - a * a * self._imu_smooth) * dt_s
+                                          + sig * math.sqrt(4.0 * a ** 3 * dt_s) * self._smooth_rng.standard_normal(2))
+                self._imu_smooth += self._imu_smooth_rate * dt_s
             if imu_c["tilt_ou_deg"] > 0.0:
                 tau = max(1e-3, imu_c["tilt_ou_tau"])
                 sig = math.radians(imu_c["tilt_ou_deg"])
                 self._imu_tilt_ou += (-self._imu_tilt_ou * dt_i / tau
                                       + sig * math.sqrt(2.0 * dt_i / tau) * self._nrng.standard_normal(2))
             white = math.radians(imu_c["tilt_white_deg"]) * self._nrng.standard_normal(2) if imu_c["tilt_white_deg"] > 0.0 else 0.0
-            rp = self._imu_tilt_bias + self._imu_tilt_ou + white
+            rp = self._imu_tilt_bias + self._imu_tilt_ou + self._imu_smooth + white
             yaw = math.radians(imu_c["yaw_drift_dps"]) * t
             q_tilt = _quat_from_rotvec(np.array([rp[0], rp[1], 0.0]))
             q_yaw = _quat_from_rotvec(np.array([0.0, 0.0, yaw]))
@@ -566,7 +579,7 @@ class PerPathSensedRig(st.Rig):
     def _is_zero_delay(self):
         imu_c, enc_c, load_c = self.paths["imu"], self.paths["enc"], self.paths["load"]
         has_noise = (imu_c["tilt_bias_deg"] > 0.0 or imu_c["tilt_ou_deg"] > 0.0 or imu_c["tilt_white_deg"] > 0.0
-                     or imu_c["yaw_drift_dps"] > 0.0 or imu_c["fusion"] > 0 or imu_c["pos_from_foot"] > 0
+                     or imu_c["tilt_smooth_deg"] > 0.0 or imu_c["yaw_drift_dps"] > 0.0 or imu_c["fusion"] > 0 or imu_c["pos_from_foot"] > 0
                      or enc_c["bits"] > 0 or enc_c["inl_deg"] > 0.0 or enc_c["noise_deg"] > 0.0 or enc_c["lpf_tau"] > 0.0
                      or load_c["gain"] > 0.0 or load_c["noise"] > 0.0)
         return (not has_noise

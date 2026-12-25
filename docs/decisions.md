@@ -1100,8 +1100,10 @@ and an `80 SPS` sole load (`(d-80)`: `33/40` `walk`, `p = 0.012`) each lose walk
 `(c)` and `(d-320)` as combinations (`Sg = 0`).
 
 Adding sensor noise, `12-bit` quantization, INL, and `1 kHz` gyro+accel fusion (`docs/62`, `P-098`) shows:
-- Tolerated pelvis tilt error is `~0.5°` fixed bias (`1.0°` drops `walk` to `3/5`) and `~0.1°` RMS slow (`1 s`)
-  dynamic tilt (`0.25°` drops to `4/5`, `0.5°` to `1/5`).
+- No combination with noise walks reliably yet (`1 kHz` IMU `13/20`, against `20/20` without noise; `400 Hz` IMU
+  `16/20`, against `34/40`). The error limits below were found one at a time: necessary, not shown to be sufficient.
+- Tolerated pelvis tilt error is `~0.5°` fixed bias (`1.0°` drops `walk` to `3/5`) and `0.1-0.25°` RMS drifting (`~1 s`)
+  error (`0.25°` gives `4/5` rough, `5/5` smooth; `0.5°` gives `1/5` and `3/5`).
 - `AS5600` `12-bit` quantization passes `5/5` alone, but tolerated encoder INL is `~0.1°` (`0.5°` fails `walk` `0/5`;
   uncalibrated `±1.0°` INL fails `1/5`).
 - **Both IMUs need calibration**: uncalibrated `BNO085` (`1.5°`/`2.5°`) and uncalibrated `ICM-42688-P` (`±0.5°/s`,
@@ -1112,7 +1114,7 @@ Adding sensor noise, `12-bit` quantization, INL, and `1 kHz` gyro+accel fusion (
   `200 Hz` (`pos_from_foot`) inflates `walk` to `2801.9 J` (`4/5`).
 
 Proposed limits:
-- Pelvis IMU: `1 kHz` at `2 ms` effective age (`0.2 ms` jitter), calibrated to `<= 0.5°` fixed / `~0.1°` RMS dynamic tilt;
+- Pelvis IMU: `1 kHz` at `2 ms` effective age (`0.2 ms` jitter), calibrated to `<= 0.5°` fixed / `~0.1°` RMS drifting tilt;
 - Own sole loads (`load`): `>= 320 Hz` (`1 ms` age; `1%` gain + `0.5 N` noise tolerated);
 - Joint encoders (`enc`): `200 Hz` at `3 ms` effective age, on a dedicated core/bus, `12-bit`, INL calibrated to `<= 0.1°`;
 - Other-leg CAN (`can`): `200 Hz` at `2 ms` age;

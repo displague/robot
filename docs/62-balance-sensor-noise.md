@@ -1,6 +1,6 @@
 ---
 title: 62 - Sensor noise, quantization, INL, and IMU fusion limits (P-098, D-085 proposed)
-summary: Opt-in noise, 12-bit quantization, INL, and 1 kHz gyro+accel fusion sweeps on PerPathSensedRig; tolerated tilt (~0.5 deg fixed, ~0.1 deg RMS slow), INL (~0.1 deg), both IMUs need calibration, and naive foot-derived position is unusable.
+summary: Opt-in noise, 12-bit quantization, INL, and 1 kHz gyro+accel fusion sweeps on PerPathSensedRig; no combined run walks reliably yet (16/20 at best); single-error limits are ~0.5 deg fixed tilt, 0.1-0.25 deg RMS drifting tilt and ~0.1 deg INL; both IMUs need calibration, and naive foot-derived position is unusable.
 section: Simulation, balance and walking
 ---
 
@@ -41,10 +41,17 @@ Base spec: `imu:rate=1000,age=0.001,jitter=0.0002;enc:rate=200,age=0.002,jitter=
 | **2. Slow tilt error** (`tau = 1.0 s` OU) | **`0.1°` RMS** | `5/5` (`49.4±1.7 J`) | `5/5` (`613.7±57.3 J`) | **`5/5`** (`1531.3±139.7 J`) |
 | | **`0.25°` RMS** | `5/5` (`51.0±2.1 J`) | **`4/5`** (`640.1±34.0 J`) | **`4/5`** (`1508.8±69.4 J`) |
 | | `0.5°` RMS | — | `2/5` (`822.9±74.8 J`) | `1/5` (`2124.5 J`) |
+| **2b. Smooth tilt error** (`tilt_smooth_deg`, same RMS and `~1 s` correlation, finite rate) | `0.25°` RMS | — | — | **`5/5`** (`1455.1 J`) |
+| | `0.5°` RMS | — | — | `3/5` (`1622.5 J`, `s2:Fg@w2@31.5s`, `s4:F@7@85.6s`) |
 | **3. Fixed INL** (`bits=12`, `inl_fixed=1`) | **`0.1°`** | `4/5` (`55.6±2.5 J`, `s1:F@-@4.3s`) | `4/5` (`635.0±23.4 J`) | **`5/5`** (`1618.9±98.4 J`) |
 | | `0.25°` | — | `4/5` (`Sg=1`, `693.4±68.2 J`) | `4/5` (`Sg=1`, `1792.4±150.9 J`) |
 | | **`0.5°`** | `2/5` (`56.8±5.1 J`) | `2/5` (`706.4±88.7 J`) | **`0/5`** |
 | **4. Calibrated `ICM-42688-P` fusion** (`0.05°/s`, `3 mg`, `kp_acc=1.0`) | — | — | `5/5` (`650.2±46.1 J`) | `3/5` (`1839.2±114.8 J`, `s1, s4:Fg`) |
+
+The OU error in sweep 2 is not smooth: sampled at `1 kHz`, its step-to-step change is `~4.5 °/s` RMS for a `0.1°` RMS
+error, and the controller differentiates the centre of mass at `1 kHz`, so part of what sweep 2 measures is velocity
+noise. Sweep 2b repeats it with a differentiable error. It does better at both levels, but `5` seeds cannot show that
+the difference is real. A real IMU's drift lies somewhere between the two.
 
 ## Combined `20`-seed `walk` runs (`load` `320 Hz` `1%`+`0.5 N`, `enc` `200 Hz` `12-bit`+`0.1°` INL, `can` `200 Hz`, `cmd` `1 kHz` `2 ms`)
 
@@ -55,10 +62,14 @@ Base spec: `imu:rate=1000,age=0.001,jitter=0.0002;enc:rate=200,age=0.002,jitter=
 
 ## Conclusions and `D-085 (proposed)` amendment
 
-1. **Tolerated tilt error**: `~0.5°` fixed bias and `~0.1°` RMS slow (`1 s`) dynamic tilt error; `1.0°` fixed or `0.25–0.5°` RMS slow tilt breaks `step`/`walk`.
-2. **Tolerated encoder INL**: `12-bit` quantization passes `5/5` alone, but uncalibrated `±1.0°` INL fails `1/5`; INL must be calibrated/kept to `~0.1°` (`0.5°` fails `walk` `0/5`).
-3. **Both IMUs need calibration**: uncalibrated `BNO085` (`1.5°`/`2.5°`) and uncalibrated `ICM-42688-P` (`±0.5°/s`, `±25 mg`) fail `walk` `0/5`; even with assumed `0.05°/s` + `3 mg` calibration and `kp_acc=1.0`, combined `walk` is `13/20` (`(i)`), vs `16/20` for `BNO085` `400 Hz` at an optimistic `0.1°` RMS (`(ii)`).
-4. **Position/velocity estimator missing**: `pos_from_foot` naive differentiation at `200 Hz` is unusable (`2801.9 J`); a leg-odometry + IMU state estimator is required.
+0. **No combination with noise walks reliably yet.** Without noise (`docs/61`), `(i)`'s rates give `20/20` and `(ii)`'s
+   `400 Hz` IMU gives `34/40` (at `1 kHz` load). With noise they give `13/20` and `16/20`: `(i)` loses walks to noise, while
+   `(ii)` is not distinguishable from its slower rate alone, at an optimistic `0.1°`. The limits below are for one error at a time: necessary, not shown to be sufficient.
+1. **Tolerated tilt error**: `~0.5°` fixed bias (`1.0°` breaks `step`/`walk`), and `0.1–0.25°` RMS drifting (`~1 s`) error
+   depending on how smooth it is; `0.5°` RMS drifting fails either way.
+2. **Tolerated encoder INL**: `12-bit` quantization passes `5/5` alone, but uncalibrated `±1.0°` INL fails `1/5`; INL must be calibrated to `~0.1°` or better (`0.5°` fails `walk` `0/5`). At `0.1°`, `walk` is `5/5` but `step` and `push40` are each `4/5`, so `0.1°` is the edge, not a margin.
+3. **Both IMUs need calibration**: uncalibrated `BNO085` (`1.5°`/`2.5°`) and uncalibrated `ICM-42688-P` (`±0.5°/s`, `±25 mg`) fail `walk` `0/5`; even with assumed `0.05°/s` + `3 mg` calibration and `kp_acc=1.0`, combined `walk` is `13/20` (`(i)`), vs `16/20` for `BNO085` `400 Hz` at an optimistic `0.1°` RMS (`(ii)`). The two runs differ in more than the part and `13/20` against `16/20` is within chance, so this does not favour either part.
+4. **Position/velocity estimator missing**: `pos_from_foot` naive differentiation at `200 Hz` is unusable (`2801.9 J`); every other run here takes pelvis position from the simulation. A leg-odometry + IMU state estimator is required.
 
 ## Not yet / Next
 
