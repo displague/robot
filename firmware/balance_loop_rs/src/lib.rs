@@ -441,6 +441,9 @@ impl<T: Scalar> BalanceLoop<T> {
     }
 
     pub fn step(&mut self, inp: &Inputs<T>) -> Outputs<T> {
+        if inp.roll_i_delta.is_finite() {
+            self.roll_i = self.roll_i.add(inp.roll_i_delta);
+        }
         let finite = inp.dt.is_finite()
             && inp.dt > T::ZERO
             && inp.mass.is_finite()
@@ -468,8 +471,6 @@ impl<T: Scalar> BalanceLoop<T> {
         self.fault_age_ticks = 0;
         self.out.fault = false;
         self.out.fault_age_ticks = 0;
-
-        self.roll_i = self.roll_i.add(inp.roll_i_delta);
 
         let dt = inp.dt;
         if !self.start_tick_init {
@@ -949,13 +950,63 @@ mod tests {
             let o_nan = bl_nan.step(&rec);
             let o_miss = bl_miss.step(&rec);
             assert!(!o_nan.fault);
-            let cop_tol = if gap_ms >= 100 { 0.045 } else { 0.015 };
-            let ank_tol = if gap_ms >= 100 { 0.080 } else { 0.025 };
+            let (cop_tol, ank_tol) = match gap_ms {
+                1 => (0.0008, 0.0015),
+                5 => (0.0035, 0.0070),
+                20 => (0.0120, 0.0230),
+                _ => (0.0400, 0.0780),
+            };
             assert!(o_nan.cop_cmd[1].abs() < 0.095 && o_miss.cop_cmd[1].abs() < 0.095);
             assert!((o_nan.cop_cmd[1] - o_ref.cop_cmd[1]).abs() < cop_tol, "gap={gap_ms}ms: {} vs ref {}", o_nan.cop_cmd[1], o_ref.cop_cmd[1]);
             assert!((o_miss.cop_cmd[1] - o_ref.cop_cmd[1]).abs() < cop_tol, "miss={gap_ms}ms: {} vs ref {}", o_miss.cop_cmd[1], o_ref.cop_cmd[1]);
             assert!((o_nan.ankle_off[0] - o_ref.ankle_off[0]).abs() < ank_tol, "gap={gap_ms}ms ankle: {} vs ref {}", o_nan.ankle_off[0], o_ref.ankle_off[0]);
+            assert!((o_miss.ankle_off[0] - o_ref.ankle_off[0]).abs() < ank_tol, "miss={gap_ms}ms ankle: {} vs ref {}", o_miss.ankle_off[0], o_ref.ankle_off[0]);
         }
+    }
+
+    #[test]
+    fn roll_i_delta_applied_on_faulted_tick() {
+        let g32 = Gains::<f32>::defaults(100.0, 2.0, 100.0, 2.0, 0.8);
+        let mut bl_good = BalanceLoop::new(g32, 20.0, -0.05);
+        let mut bl_fault = BalanceLoop::new(g32, 20.0, -0.05);
+        for t in 0..600u32 {
+            let inp = base_inp::<f32>(t);
+            bl_good.step(&inp);
+            bl_fault.step(&inp);
+        }
+
+        let mut i0 = base_inp::<f32>(600);
+        i0.roll_i_delta = 0.05;
+        bl_good.step(&i0);
+
+        let mut i0_bad = i0;
+        i0_bad.com[0] = f32::NAN;
+        let o_bad = bl_fault.step(&i0_bad);
+        assert!(o_bad.fault);
+
+        // Next good tick: bl_fault must retain the 0.05 roll_i shift once only.
+        assert!((bl_fault.roll_i - 0.05).abs() < 1e-6);
+        let i1 = base_inp::<f32>(601);
+        let mut o_good = bl_good.step(&i1);
+        let mut o_rec = bl_fault.step(&i1);
+        assert!(!o_rec.fault);
+        assert!((bl_fault.roll_i - bl_good.roll_i).abs() < 1e-6);
+        for t in 602..1100u32 {
+            let inp = base_inp::<f32>(t);
+            o_good = bl_good.step(&inp);
+            o_rec = bl_fault.step(&inp);
+        }
+        assert!((o_rec.hip_roll_cmd[0] - o_good.hip_roll_cmd[0]).abs() < 1e-6, "rec {:?} vs good {:?}", o_rec.hip_roll_cmd, o_good.hip_roll_cmd);
+        assert!(o_rec.hip_roll_cmd[0].abs() > 0.04, "expected ~0.05 shift, got {:?}", o_rec.hip_roll_cmd);
+
+        // Non-finite roll_i_delta still faults without corrupting roll_i.
+        let mut i2_nan = base_inp::<f32>(1100);
+        i2_nan.roll_i_delta = f32::NAN;
+        assert!(bl_fault.step(&i2_nan).fault);
+        let o3 = bl_fault.step(&base_inp::<f32>(1101));
+        assert!(!o3.fault);
+        assert!((bl_fault.roll_i - 0.05).abs() < 1e-6);
+        assert!((o3.hip_roll_cmd[0] - o_good.hip_roll_cmd[0]).abs() < 1e-6);
     }
 
     #[test]
